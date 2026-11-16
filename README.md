@@ -2,6 +2,8 @@
 
 An **experimental Rust rewrite** of [drako](https://github.com/lucky7xz/drako), the customizable Command-Deck Launcher.
 
+**Version:** rako 0.2.0 corresponds to drako 0.5.0.
+
 ## What it is
 
 A feature-complete port that speaks drako's deck format natively. Every `*.profile.toml`

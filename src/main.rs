@@ -1,3 +1,3 @@
 fn main() {
-    std::process::exit(rako::run());
+    std::process::exit(rako::app::run());
 }

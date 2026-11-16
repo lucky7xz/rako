@@ -1,223 +1,433 @@
-//! CLI dispatch and shared rendering helpers.
-//! Mirrors drako's internal/cli package.
+//! The commands: argument parsing and printing for each subcommand. The only
+//! module that loads the Lua interpreter.
 
-pub mod check;
-pub mod explain;
-pub mod ls;
-pub mod open;
-pub mod purge;
-pub mod spec;
+mod check;
+mod explain;
+mod ls;
+mod open;
+mod purge;
+mod run;
+mod runlua;
+mod spec;
+mod summon;
+mod table;
 
 use std::io::Write;
 
-use unicode_width::UnicodeWidthStr;
+pub use open::{handle_open_command, open_path};
+pub use purge::{PurgeError, execute_purge};
 
-pub const APP_NAME: &str = "lucky7xz/rako";
+use crate::host::{self, ColorProfile};
+use crate::lair::{self, ConfigBundle, Lair};
+use crate::version;
+use table::table;
 
-pub fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
-/// Dispatch CLI arguments. None means proceed to the TUI; otherwise the
-/// process exit code.
+/// Checks if the program was invoked with CLI arguments (not TUI mode). None
+/// means proceed to the TUI; otherwise the value is the process exit code,
+/// which app::run carries back to the sole exit in main.
 pub fn handle_cli(args: &[String]) -> Option<i32> {
-    let command = args.get(1)?;
-    Some(match command.as_str() {
-        "ls" | "list" => ls::handle(args),
-        "summon" | "--summon" => crate::summon::handle(args),
-        "purge" | "--purge" => purge::handle(args),
-        "spec" | "--spec" => spec::handle_spec(args),
-        "stash" | "--stash" => spec::handle_stash(args),
-        "strip" | "--strip" => spec::handle_strip(args),
+    let command = args.get(1)?.as_str();
+
+    // A command that works in rako's folder starts only on a layout rako
+    // supports: one check, before anything is read or written.
+    if works_in_folder(args)
+        && let Ok(config_dir) = lair::config_dir()
+        && let Err(e) = lair::check_layout(&config_dir)
+    {
+        eprintln!("{e}");
+        return Some(1);
+    }
+
+    Some(match command {
+        "ls" | "list" => ls::handle_ls_command(args),
+        "summon" | "--summon" => handle_summon_command(args),
+        "purge" | "--purge" => purge::handle_purge_command(args),
+        "spec" | "--spec" => spec::handle_spec_command(args),
+        "stash" | "--stash" => spec::handle_stash_command(args),
+        "strip" | "--strip" => spec::handle_strip_command(args),
+        // restore-core is the legacy alias.
         "restore-bootstrap" | "--restore-bootstrap" | "restore-core" | "--restore-core" => {
-            handle_restore_bootstrap()
+            handle_restore_bootstrap_command()
         }
-        "explain" | "--explain" => explain::handle(args),
-        "check" | "--check" => check::handle(args),
-        "open" | "--open" => open::handle(args),
+        "explain" | "--explain" => explain::handle_explain_command(args),
+        "run" => run::handle_run_command(args),
+        "run-lua" => runlua::handle_run_lua_command(args),
+        "agents" => handle_agents_command(args),
+        "check" | "--check" => check::handle_check_command(args),
+        "check-terminal" | "--check-terminal" => handle_check_terminal_command(),
+        "open" | "--open" => open::handle_open_cli(args),
         "version" | "--version" | "-v" => {
-            println!("{APP_NAME} {}", version());
+            println!("{} {}", version::APP_NAME, version::string());
             0
         }
         "help" | "--help" | "-h" => {
             print_usage();
             0
         }
-        other => {
-            println!("Unknown command or argument: '{other}'\n");
+        _ => {
+            // An argument that isn't a known command is an error.
+            println!("Unknown command or argument: '{command}'\n");
             print_usage();
             1
         }
     })
 }
 
+/// Names the commands, aliases included, that always work in rako's folder.
+/// The others (version, help, open, check-terminal, agents, run-lua) do not
+/// need it.
+const FOLDER_COMMANDS: &[&str] = &[
+    "ls",
+    "list",
+    "summon",
+    "--summon",
+    "purge",
+    "--purge",
+    "spec",
+    "--spec",
+    "stash",
+    "--stash",
+    "strip",
+    "--strip",
+    "restore-bootstrap",
+    "--restore-bootstrap",
+    "restore-core",
+    "--restore-core",
+    "explain",
+    "--explain",
+    "run",
+];
+
+/// Reports whether the command in args reads or writes rako's folder. check
+/// does only when given no paths; with paths it lints just those, so deck
+/// authors can run it anywhere.
+fn works_in_folder(args: &[String]) -> bool {
+    match args[1].as_str() {
+        "check" | "--check" => args.len() == 2,
+        command => FOLDER_COMMANDS.contains(&command),
+    }
+}
+
+fn rows(list: &[[&str; 2]]) -> Vec<Vec<String>> {
+    list.iter().map(|r| r.iter().map(|c| c.to_string()).collect()).collect()
+}
+
 pub fn print_usage() {
-    println!("{APP_NAME} {}", version());
-    println!("Usage: rako <command> [arguments]\n");
     let mut out = std::io::stdout();
+    println!("{} {}", version::APP_NAME, version::string());
+    println!("Usage: rako <command> [arguments]\n");
     table(
         &mut out,
         &["Command", "Description"],
-        &[
-            vec!["ls".into(), "List equipped decks and their cell addresses".into()],
-            vec!["explain [profile:]<addr>".into(), "Show one cell's command, description, flags".into()],
-            vec!["check [path ...]".into(), "Validate profile files for authoring errors".into()],
-            vec!["summon <url>".into(), "Summon profile(s) from a URL".into()],
-            vec!["spec list".into(), "Show available specs".into()],
-            vec!["spec <name>".into(), "Equip a spec's profiles; stash the rest".into()],
-            vec!["stash <name>".into(), "Stash a spec's profiles to the inventory".into()],
-            vec!["strip".into(), "Move all equipped profiles to the inventory".into()],
-            vec!["restore-bootstrap".into(), "Restore any missing bootstrap files".into()],
-            vec!["purge <name>".into(), "Remove profiles or config (try 'purge -i')".into()],
-            vec!["version".into(), "Show version information".into()],
-            vec!["help".into(), "Show this help message".into()],
-            vec!["open <path/url>".into(), "Open a file, dir, or URL with the OS default".into()],
-        ],
+        &rows(&[
+            ["ls", "List equipped profiles and their cell addresses"],
+            ["explain [profile:]<addr>", "Show one cell's command, description, flags"],
+            ["run [profile:]<addr>", "Run one cell; exits with its exit code"],
+            ["run-lua <script.lua> [args...]", "Run a Lua script (Lua 5.1)"],
+            ["agents", "Brief an AI agent on driving rako (ls, explain, run)"],
+            ["check [path ...]", "Validate profile files for authoring errors"],
+            ["check-terminal", "Show the color profile rako will render with"],
+            ["summon <url>", "Summon profile(s) from a URL"],
+            ["spec list", "Show available specs"],
+            ["spec <name>", "Equip a spec's profiles; stash the rest"],
+            ["stash <name>", "Stash a spec's profiles to the inventory"],
+            ["strip", "Move all equipped profiles to the inventory"],
+            ["restore-bootstrap", "Restore any missing bootstrap files"],
+            ["purge <name>", "Remove profiles or config (try 'purge -i')"],
+            ["version", "Show version information"],
+            ["help", "Show this help message"],
+            ["open <path/url>", "Open a file, dir, or URL with the OS default"],
+        ]),
+    );
+    // Flags that launch the TUI rather than name a command, so they have no
+    // row above.
+    println!("\nFlags: rako [flags]\n");
+    table(
+        &mut out,
+        &["Flag", "Description"],
+        &rows(&[
+            ["--glassroot", "Kiosk mode: only the equipped profiles, nothing else"],
+            ["--cwd-file <path>", "Write the directory rako ends in to <path>"],
+        ]),
     );
 }
 
-/// Restore every embedded bootstrap file missing from the config dir,
-/// without ever overwriting an existing file.
-fn handle_restore_bootstrap() -> i32 {
-    let config_dir = match crate::paths::config_dir() {
+/// Keeps stdout a pure listing for pipes and AI agents: log output goes to
+/// the usual log file, or nowhere. The file stays open for the rest of this
+/// short-lived CLI process.
+fn quiet_logs() {
+    let Ok(config_dir) = lair::config_dir() else { return };
+    // Never creates the directory; the log file outlives the handle.
+    if let Ok(file) = Lair::open(&config_dir).and_then(|home| home.open_log()) {
+        lair::log_to(file);
+    }
+}
+
+/// Loads rako's configuration for a CLI command: from the config folder, for
+/// this machine, with the profile RAKO_PROFILE asks for.
+fn load_config() -> Result<ConfigBundle, String> {
+    let config_dir = lair::config_dir().map_err(|e| format!("could not resolve a config directory: {e}"))?;
+    let wanted = std::env::var("RAKO_PROFILE").unwrap_or_default();
+    lair::load_config(&config_dir, host::targets(), &wanted).map_err(|e| e.to_string())
+}
+
+/// Asks the user to confirm an action.
+pub(crate) fn confirm_action(prompt: &str) -> bool {
+    print!("{prompt} [y/N]: ");
+    let _ = std::io::stdout().flush();
+    let mut response = String::new();
+    if std::io::stdin().read_line(&mut response).is_err() {
+        return false;
+    }
+    matches!(response.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+/// Processes the 'rako summon <url>' command. Returns the process exit code.
+fn handle_summon_command(args: &[String]) -> i32 {
+    if args.len() < 3 {
+        print_summon_usage();
+        return 1;
+    }
+    let config_dir = match lair::config_dir() {
         Ok(dir) => dir,
         Err(e) => {
             eprintln!("could not get config dir: {e}");
             return 1;
         }
     };
-    match crate::config::bootstrap::restore_bootstrap(&config_dir) {
+    quiet_logs();
+
+    let (rest, show) = take_flag(&args[2..], "--show");
+    let pins = match parse_summon_args(&rest) {
+        Ok(pins) => pins,
         Err(e) => {
-            eprintln!("restore-bootstrap failed: {e}");
-            1
+            eprintln!("Error: {e}\n");
+            print_summon_usage();
+            return 1;
         }
-        Ok(restored) if restored.is_empty() => {
-            println!("All bootstrap files present — nothing to restore.");
-            0
-        }
-        Ok(restored) => {
-            println!("✓ Restored {} file(s) to {}:", restored.len(), config_dir.display());
-            for f in restored {
-                println!("  {f}");
-            }
-            0
-        }
-    }
-}
-
-/// Prompt the user to confirm an action; only "y"/"yes" confirm.
-pub fn confirm_action(prompt: &str) -> bool {
-    print!("{prompt} [y/N]: ");
-    let _ = std::io::stdout().flush();
-    let mut line = String::new();
-    if std::io::stdin().read_line(&mut line).is_err() {
-        return false;
-    }
-    matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
-}
-
-/// Write headers and rows as a box-drawing grid. Columns are left-aligned
-/// and sized to the widest cell, measured in terminal cells so emoji and
-/// CJK content align. Rows shorter than the header are padded; extra cells
-/// are ignored.
-pub fn table(out: &mut dyn Write, headers: &[&str], rows: &[Vec<String>]) {
-    let mut widths: Vec<usize> = headers.iter().map(|h| h.width()).collect();
-    for r in rows {
-        for (i, w) in widths.iter_mut().enumerate() {
-            if let Some(cell) = r.get(i) {
-                *w = (*w).max(cell.as_str().width());
-            }
-        }
-    }
-
-    let bar = |out: &mut dyn Write, left: &str, mid: &str, right: &str| {
-        let mut b = String::from(left);
-        for (i, w) in widths.iter().enumerate() {
-            if i > 0 {
-                b.push_str(mid);
-            }
-            b.push_str(&"─".repeat(w + 2));
-        }
-        b.push_str(right);
-        let _ = writeln!(out, "{b}");
     };
-    let row = |out: &mut dyn Write, cells: &[String]| {
-        let mut b = String::from("│");
-        for (i, w) in widths.iter().enumerate() {
-            let cell = cells.get(i).map(String::as_str).unwrap_or("");
-            let pad = w.saturating_sub(cell.width());
-            b.push_str(&format!(" {cell}{} │", " ".repeat(pad)));
+    log::info!("Attempting to summon profile from: {}", pins.source);
+
+    let mut summoner = summon::Summoner::new(&config_dir);
+    summoner.sha256 = pins.sha;
+    summoner.rev = pins.rev;
+    summoner.show = show;
+    if let Err(e) = summoner.summon(&pins.source) {
+        log::warn!("Summon failed: {e}");
+        eprintln!("Summon failed: {e}");
+        return 1;
+    }
+    println!("\n✓ Summon complete");
+    0
+}
+
+/// Removes every plain occurrence of flag from args and reports whether
+/// there was one.
+fn take_flag(args: &[String], flag: &str) -> (Vec<String>, bool) {
+    let rest: Vec<String> = args.iter().filter(|a| *a != flag).cloned().collect();
+    let found = rest.len() != args.len();
+    (rest, found)
+}
+
+/// What followed "rako summon": the source and the optional verification pins.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct SummonArgs {
+    source: String,
+    sha: String,
+    rev: String,
+}
+
+/// Extracts the source URL and the optional verification pins from
+/// everything after "rako summon". Flags may appear before or after the URL,
+/// in --flag value or --flag=value form.
+fn parse_summon_args(args: &[String]) -> Result<SummonArgs, String> {
+    let mut out = SummonArgs::default();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let mut flag_value = |name: &str| -> Option<Result<String, String>> {
+            if a == name {
+                i += 1;
+                return Some(args.get(i).cloned().ok_or(format!("{name} requires a value")));
+            }
+            a.strip_prefix(&format!("{name}=")).map(|v| Ok(v.to_string()))
+        };
+        if let Some(v) = flag_value("--sha256") {
+            out.sha = v?;
+        } else if let Some(v) = flag_value("--rev") {
+            out.rev = v?;
+        } else if a.starts_with('-') {
+            return Err(format!("unknown flag: {a}"));
+        } else if !out.source.is_empty() {
+            return Err(format!(
+                "more than one source URL given ({} and {})",
+                crate::text::quote(&out.source),
+                crate::text::quote(a)
+            ));
+        } else {
+            out.source = a.clone();
         }
-        let _ = writeln!(out, "{b}");
+        i += 1;
+    }
+    if out.source.is_empty() {
+        return Err("no source URL given".to_string());
+    }
+    // Only full-length pins verify anything: a truncated hash weakens the
+    // check, and branch/tag names are mutable. Reject both loudly.
+    if !out.sha.is_empty() && !crate::summon::is_hex_string(&out.sha, 64) {
+        return Err(format!(
+            "--sha256 must be the full 64-character hex digest (got {} characters)",
+            out.sha.len()
+        ));
+    }
+    if !out.rev.is_empty() && !crate::summon::is_hex_string(&out.rev, 40) {
+        return Err(
+            "--rev must be a full 40-character commit hash; branch and tag names are mutable and verify nothing"
+                .to_string(),
+        );
+    }
+    Ok(out)
+}
+
+fn print_summon_usage() {
+    eprint!(
+        "Usage: rako summon <url|folder> [--sha256 <hex64> | --rev <commit40>] [--show]
+
+A summoned profile replaces the copy you have, equipped or in the inventory;
+a new one is equipped, or goes to ~/.config/rako/inventory/ once 9 are.
+Only files at the top level of the folder or repo are summoned.
+Pins verify that what arrived is what the author published;
+without one, rako warns and proceeds unverified. An unencrypted
+address (http://, git://) must be pinned.
+--show lists every command a profile holds before you confirm it.
+
+Examples:
+  # Summon a single profile file (pin with its sha256):
+  rako summon https://example.com/deck.profile.toml --sha256 9f2a...
+
+  # Summon from a git repository (pin with a full commit hash):
+  rako summon git@github.com:user/repo.git --rev 3f81c2d...
+  rako summon https://github.com/user/repo.git
+
+  # Summon the profiles you're writing, with their assets (no pins):
+  rako summon .
+"
+    );
+}
+
+/// Restores every embedded bootstrap file that is missing from the config
+/// dir (the core deck, starter decks like ssh-101, themes, and specs) without
+/// ever overwriting an existing file. It is the way back after files have
+/// been stashed or deleted; the rescue grid offers it as a cell. Returns the
+/// process exit code.
+fn handle_restore_bootstrap_command() -> i32 {
+    quiet_logs(); // keep the internal bootstrap log lines out of the user's terminal
+    let config_dir = match lair::config_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("could not get config dir: {e}");
+            return 1;
+        }
     };
-
-    bar(out, "┌", "┬", "┐");
-    row(out, &headers.iter().map(|h| h.to_string()).collect::<Vec<_>>());
-    bar(out, "├", "┼", "┤");
-    for r in rows {
-        row(out, r);
+    let (restored, result) = lair::restore_bootstrap(&config_dir);
+    if let Err(e) = result {
+        eprintln!("restore-bootstrap failed: {e}");
+        return 1;
     }
-    bar(out, "└", "┴", "┘");
+    if restored.is_empty() {
+        println!("All bootstrap files present — nothing to restore.");
+        return 0;
+    }
+    println!("✓ Restored {} file(s) to {}:", restored.len(), config_dir.display());
+    for f in restored {
+        println!("  {f}");
+    }
+    0
 }
 
-/// Truncate to `width` terminal cells, appending `tail` when truncated
-/// (tail width counts against the budget).
-pub fn truncate_width(s: &str, width: usize, tail: &str) -> String {
-    if s.width() <= width {
-        return s.to_string();
+/// rako agents prints a brief for AI agents and scripts: how to drive the
+/// deck through ls, explain and run. Static, so it can live in AGENTS.md.
+const AGENTS_BRIEF: &str = include_str!("agents_brief.md");
+
+fn handle_agents_command(args: &[String]) -> i32 {
+    if args.len() > 2 {
+        eprintln!("Usage: rako agents");
+        return 1;
     }
-    let budget = width.saturating_sub(tail.width());
-    let mut out = String::new();
-    let mut used = 0;
-    for c in s.chars() {
-        let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
-        if used + w > budget {
-            break;
-        }
-        used += w;
-        out.push(c);
-    }
-    out.push_str(tail);
-    out
+    print!("{AGENTS_BRIEF}");
+    0
 }
 
-/// Truncate a description to a single readable line measured in terminal
-/// cells.
-pub fn one_line(s: &str, width: usize) -> String {
-    let s = s.trim();
-    let s = s.split('\n').next().unwrap_or("");
-    truncate_width(s, width, "…")
+/// Processes 'rako check-terminal': reports the color profile rako will
+/// render with.
+fn handle_check_terminal_command() -> i32 {
+    let profile = host::color_profile();
+    println!("Detected color profile: {}", profile.name());
+    if profile == ColorProfile::TrueColor {
+        println!("✓ Full color — rako's theme colors render as authored.");
+    } else {
+        println!("⚠ Not truecolor — rako's hex theme colors are being");
+        println!("  approximated to the nearest color this terminal supports.");
+    }
+    let env_or_unset = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or("(not set)".into());
+    println!("\n  TERM={}", env_or_unset("TERM"));
+    println!("  COLORTERM={}", env_or_unset("COLORTERM"));
+    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn table_matches_drako_box_drawing() {
-        let mut buf = Vec::new();
-        table(
-            &mut buf,
-            &["A", "Bee"],
-            &[vec!["1".into(), "x".into()], vec!["22".into(), "🎴".into()]],
-        );
-        let got = String::from_utf8(buf).unwrap();
-        let want = "\
-┌────┬─────┐
-│ A  │ Bee │
-├────┼─────┤
-│ 1  │ x   │
-│ 22 │ 🎴  │
-└────┴─────┘
-";
-        assert_eq!(got, want);
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
-    fn truncation_is_width_aware() {
-        assert_eq!(one_line("short", 10), "short");
-        assert_eq!(one_line("multi\nline", 10), "multi");
-        assert_eq!(one_line("abcdefghij", 5), "abcd…");
-        assert_eq!(one_line("🎴🎴🎴", 5), "🎴🎴…"); // emoji are 2 cells
+    fn no_arguments_means_the_tui() {
+        assert_eq!(handle_cli(&args(&["rako"])), None);
+    }
+
+    // check works in rako's folder only when given no paths.
+    #[test]
+    fn works_in_folder_rule() {
+        assert!(works_in_folder(&args(&["rako", "ls"])));
+        assert!(works_in_folder(&args(&["rako", "check"])));
+        assert!(!works_in_folder(&args(&["rako", "check", "deck.profile.toml"])));
+        for free in ["version", "help", "open", "check-terminal", "agents", "run-lua"] {
+            assert!(!works_in_folder(&args(&["rako", free])), "{free}");
+        }
+    }
+
+    #[test]
+    fn summon_args() {
+        let sha = "a".repeat(64);
+        let rev = "b".repeat(40);
+        let parse = |list: &[&str]| parse_summon_args(&args(list));
+        assert_eq!(parse(&["url"]).unwrap(), SummonArgs { source: "url".into(), ..Default::default() });
+        assert_eq!(
+            parse(&["--sha256", &sha, "url"]).unwrap(),
+            SummonArgs { source: "url".into(), sha: sha.clone(), rev: String::new() }
+        );
+        assert_eq!(parse(&["url", &format!("--rev={rev}")]).unwrap().rev, rev);
+        for (list, want) in [
+            (vec![], "no source URL given"),
+            (vec!["a", "b"], "more than one source URL given (\"a\" and \"b\")"),
+            (vec!["url", "--sha256"], "--sha256 requires a value"),
+            (vec!["url", "--frob"], "unknown flag: --frob"),
+            (vec!["url", "--sha256", "abc"], "--sha256 must be the full 64-character hex digest (got 3 characters)"),
+            (vec!["url", "--rev", "main"], "--rev must be a full 40-character commit hash"),
+        ] {
+            let err = parse(&list).unwrap_err();
+            assert!(err.contains(want), "{list:?}: {err}");
+        }
+        assert_eq!(take_flag(&args(&["a", "--show", "b"]), "--show"), (args(&["a", "b"]), true));
+        assert_eq!(take_flag(&args(&["a"]), "--show"), (args(&["a"]), false));
+    }
+
+    #[test]
+    fn the_brief_names_rako() {
+        assert!(AGENTS_BRIEF.starts_with("## rako: this machine's command deck"));
+        assert!(!AGENTS_BRIEF.contains("drako"));
     }
 }
