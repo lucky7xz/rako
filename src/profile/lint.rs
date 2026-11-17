@@ -371,7 +371,7 @@ items = [{ name = "i", command = "echo", Danger = true }]
         let fs = lint(b"x=1\ny=1\n[[commands]]\nname = \"empty\"\ncol = \"A\"\nrow = 0\n");
         assert!(has(&fs, Level::Error, "neither a command nor items"), "{fs:?}");
 
-        let items = vec!["{ name = \"i\", command = \"x\" },"; 10].join("\n");
+        let items = ["{ name = \"i\", command = \"x\" },"; 10].join("\n");
         let fs = lint(
             format!("x=1\ny=1\n[[commands]]\nname = \"big\"\ncol = \"A\"\nrow = 0\nitems = [{items}]\n").as_bytes(),
         );

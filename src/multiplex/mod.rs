@@ -125,11 +125,14 @@ pub(crate) mod testing {
         (0..n).map(|i| cell(&format!("c{}", i + 1), &format!("echo {}", i + 1))).collect()
     }
 
+    /// One launch a Recorder saw: the session, the panes, the folders.
+    pub type Launch = (String, Vec<usize>, Vec<PathBuf>);
+
     /// A backend that records what it was handed, and fails when told to.
     #[derive(Default)]
     pub struct Recorder {
         pub fail: Option<String>,
-        pub launches: RefCell<Vec<(String, Vec<usize>, Vec<PathBuf>)>>,
+        pub launches: RefCell<Vec<Launch>>,
     }
 
     impl Backend for Recorder {

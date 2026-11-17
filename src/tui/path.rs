@@ -1,7 +1,7 @@
 //! Path mode: the breadcrumb of the folder rako works in, and the folders
 //! beneath it.
 
-use std::path::{MAIN_SEPARATOR, Path};
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path};
 
 use super::key::{Key, Kind};
 use super::model::Mode;
@@ -66,7 +66,7 @@ fn split_path(path: &str, sep: char) -> Vec<String> {
 
 /// Joins names with the separator, leaving out empty ones.
 fn join(parts: &[String]) -> String {
-    parts.iter().filter(|p| !p.is_empty()).map(String::as_str).collect::<Vec<_>>().join(&MAIN_SEPARATOR.to_string())
+    parts.iter().filter(|p| !p.is_empty()).map(String::as_str).collect::<Vec<_>>().join(MAIN_SEPARATOR_STR)
 }
 
 impl PathModel {

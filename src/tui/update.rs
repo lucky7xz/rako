@@ -215,6 +215,7 @@ impl Model {
     /// 6. glassroot vetoes its restricted keys before anything below acts.
     /// 7. the deck keys (anchor, switch), on the screens that have them.
     /// 8. the mode-specific handler.
+    ///
     /// What each key means is the key table's to say (settings/keymap.rs);
     /// this order is the table's order too.
     fn handle_key(&mut self, key: &Key) -> Vec<Cmd> {

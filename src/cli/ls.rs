@@ -94,7 +94,7 @@ pub(super) fn render_ls(out: &mut dyn Write, bundle: &ConfigBundle, term_width: 
         // Fit: fixed ADDR column, capped NAME column, DESCRIPTION takes what
         // remains. Per column the table adds 3 chars of chrome, plus 1.
         let addr_w = raws.iter().map(|r| width(&r.0)).max().unwrap_or(0).max(4);
-        let mut name_w = raws.iter().map(|r| width(&r.1)).max().unwrap_or(0).max(4).min(LS_MAX_NAME_WIDTH);
+        let mut name_w = raws.iter().map(|r| width(&r.1)).max().unwrap_or(0).clamp(4, LS_MAX_NAME_WIDTH);
         let desc_w = LS_DESCRIPTION_WIDTH.min(term_width.saturating_sub(addr_w + name_w + 10));
         let with_desc = desc_w >= LS_MIN_DESCRIPTION;
         if !with_desc {

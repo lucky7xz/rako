@@ -224,7 +224,7 @@ mod tests {
         assert!(!tmp.join("inventory/ssh-101.profile.toml").exists());
         assert!(!tmp.join("core.profile.toml").exists());
         assert!(restored.contains(&"inventory/tmux-101.profile.toml".to_string()));
-        assert_eq!(restore_core_profile(tmp.path()).unwrap(), false);
+        assert!(!restore_core_profile(tmp.path()).unwrap());
     }
 
     // Never overwrite holds for a dangling symlink: nothing is written
@@ -238,7 +238,7 @@ mod tests {
         let tmp = TestDir::new();
         let cfg = tmp.mkdir("rako");
         symlink(tmp.join("nowhere.toml"), cfg.join("config.toml")).unwrap();
-        assert_eq!(write_settings_template(&cfg).unwrap(), false);
+        assert!(!write_settings_template(&cfg).unwrap());
         assert!(!tmp.join("nowhere.toml").exists());
 
         let out = tmp.mkdir("out");

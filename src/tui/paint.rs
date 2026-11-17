@@ -216,8 +216,8 @@ pub enum Align {
     Centre,
 }
 
-/// Blocks stacked, every row padded to the widest: at the left, centred, or
-/// at the right.
+/// Blocks stacked, every row padded to the widest: at the left or centred
+/// (an odd spare cell goes left, as lipgloss's JoinVertical does).
 pub fn join_vertical(align: Align, blocks: &[Block]) -> Block {
     let width = blocks.iter().map(|b| block_width(b)).max().unwrap_or(0);
     let none = Paint::default();
@@ -227,14 +227,19 @@ pub fn join_vertical(align: Align, blocks: &[Block]) -> Block {
         .map(|line| {
             match align {
                 Align::Start => line.clone().pad_to(width, none),
-                Align::Centre => line.clone().centre(width, none),
+                // lipgloss rounds the half up here: the odd cell goes left.
+                Align::Centre => {
+                    let short = width.saturating_sub(line.width());
+                    Line::spaces(short.div_ceil(2), none).then(line.clone()).pad_to(width, none)
+                }
             }
         })
         .collect()
 }
 
 /// Blocks side by side, each as wide as its widest row; shorter blocks get
-/// blank rows below (Start) or around (Centre).
+/// blank rows below (Start) or around (Centre, an odd spare row above, as
+/// lipgloss's JoinHorizontal does).
 pub fn join_horizontal(align: Align, blocks: &[Block]) -> Block {
     let height = blocks.iter().map(Vec::len).max().unwrap_or(0);
     let none = Paint::default();
@@ -244,7 +249,8 @@ pub fn join_horizontal(align: Align, blocks: &[Block]) -> Block {
         let short = height - b.len();
         let above = match align {
             Align::Start => 0,
-            Align::Centre => short / 2,
+            // lipgloss rounds the half up here: the odd row goes above.
+            Align::Centre => short.div_ceil(2),
         };
         for (row, line) in out.iter_mut().enumerate() {
             let piece = row.checked_sub(above).and_then(|i| b.get(i)).cloned().unwrap_or_default();
@@ -368,7 +374,10 @@ mod tests {
     fn joins_pad_to_the_widest() {
         let b = |s: &str| block(s, Paint::default());
         assert_eq!(texts(&join_vertical(Align::Start, &[b("a"), b("bbb")])), ["a  ", "bbb"]);
-        assert_eq!(texts(&join_vertical(Align::Centre, &[b("a"), b("bbbb")])), [" a  ", "bbbb"]);
+        // lipgloss's math.Round: the odd spare cell goes left, the odd row above.
+        assert_eq!(texts(&join_vertical(Align::Centre, &[b("a"), b("bbbb")])), ["  a ", "bbbb"]);
+        assert_eq!(texts(&join_vertical(Align::Centre, &[b("aa"), b("bbbb")])), [" aa ", "bbbb"]);
+        assert_eq!(texts(&join_horizontal(Align::Centre, &[b("a"), b("x\ny")])), [" x", "ay"]);
         assert_eq!(texts(&join_horizontal(Align::Start, &[b("a\nb"), b("xx")])), ["axx", "b  "]);
     }
 

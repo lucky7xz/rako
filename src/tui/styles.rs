@@ -213,6 +213,11 @@ impl Styles {
                 styled
             })
             .collect();
+        // lipgloss's Render pads every row to the widest, so the art centres
+        // as one rectangle and its rows keep their places against each other.
+        let width = super::paint::block_width(&out);
+        let none = Paint::default();
+        out = out.into_iter().map(|line| line.pad_to(width, none)).collect();
         out.push(Line::new());
         out
     }

@@ -102,6 +102,14 @@ pub fn run(model: &mut Model, outside: &Receiver<Msg>) -> io::Result<()> {
             continue; // what the messages asked for comes before the next key
         }
 
+        // TERM or HUP, or a terminal that hung up without one: rako ends,
+        // with the terminal given back if it is still there. A hang-up counts
+        // as HUP.
+        if let Some(code) = proc::told_to_end().or_else(|| host::hung_up().then_some(128 + 1)) {
+            model.end(code);
+            return Ok(());
+        }
+
         let frame = model.view();
         terminal.draw(|f| {
             let area = f.area();
@@ -141,12 +149,6 @@ pub fn run(model: &mut Model, outside: &Receiver<Msg>) -> io::Result<()> {
             }
         }
         timers = waiting;
-
-        // TERM or HUP: rako ends, with the terminal given back.
-        if let Some(code) = proc::told_to_end() {
-            model.end(code);
-            return Ok(());
-        }
     }
 }
 

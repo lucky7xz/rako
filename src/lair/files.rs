@@ -296,7 +296,7 @@ mod tests {
         assert!(l.replace("../escape.toml", b"x").is_err());
 
         // A dangling link: never overwrite holds, nothing is written through it.
-        assert_eq!(l.write_new("pivot.toml", b"x").unwrap(), false);
+        assert!(!l.write_new("pivot.toml", b"x").unwrap());
 
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing may appear outside");
         assert!(!tmp.join("escape.toml").exists());

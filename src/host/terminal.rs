@@ -1,5 +1,27 @@
 use std::io::IsTerminal;
 
+/// Says whether the terminal on stdin has gone away (its window closed, its
+/// tmux server killed). A hung-up terminal reads as endless end-of-file, so
+/// a screen waiting for keys must ask this rather than wait.
+#[cfg(unix)]
+pub fn hung_up() -> bool {
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use std::os::fd::AsFd;
+    let stdin = std::io::stdin();
+    let mut fds = [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
+    match poll(&mut fds, PollTimeout::ZERO) {
+        Ok(_) => fds[0]
+            .revents()
+            .is_some_and(|r| r.intersects(PollFlags::POLLHUP | PollFlags::POLLERR | PollFlags::POLLNVAL)),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(unix))]
+pub fn hung_up() -> bool {
+    false
+}
+
 /// How many colours the terminal shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorProfile {

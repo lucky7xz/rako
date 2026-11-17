@@ -13,5 +13,5 @@ pub use clipboard::copy_to_clipboard;
 pub use network::{NetworkStatus, Probe, format_traffic};
 pub use place::{dirs, enter, home_dir, hostname, username, work_dir};
 pub use platform::targets;
-pub use terminal::{ColorProfile, color_profile};
+pub use terminal::{ColorProfile, color_profile, hung_up};
 pub use traffic::TrafficMeter;

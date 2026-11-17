@@ -32,7 +32,9 @@ struct SheetSection {
 /// screen of the key table they stand on. Only the order is the sheet's own;
 /// the keys and the words come from the table (settings/keymap.rs), so the
 /// sheet cannot say something the handlers do not do.
-const SHEET_LAYOUT: &[(&str, bool, &[(ScreenId, Action)])] = &[
+type Section = (&'static str, bool, &'static [(ScreenId, Action)]);
+
+const SHEET_LAYOUT: &[Section] = &[
     (
         "GRID",
         false,
