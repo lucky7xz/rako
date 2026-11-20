@@ -21,7 +21,7 @@ pub use fetch::{
 };
 pub use quarantine::{File, Kind, Quarantine, classify, read};
 pub use validate::{
-    PROFILE_MAX_SIZE, PROFILE_WARN_SIZE, is_hex_string, validate_filename, validate_profile, validate_spec,
+    PROFILE_MAX_SIZE, PROFILE_WARN_SIZE, is_hex_string, sha256_hex, validate_filename, validate_profile, validate_spec,
     verify_sha256,
 };
 

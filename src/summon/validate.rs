@@ -16,9 +16,18 @@ pub fn is_hex_string(s: &str, n: usize) -> bool {
     s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The SHA-256 digest of data as lowercase hex.
+pub fn sha256_hex(data: &[u8]) -> String {
+    use std::fmt::Write;
+    Sha256::digest(data).iter().fold(String::with_capacity(64), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
 /// Compares data's hash, case-insensitively, with the expected hex digest.
 pub fn verify_sha256(data: &[u8], expected: &str) -> Result<(), String> {
-    let got = hex::encode(Sha256::digest(data));
+    let got = sha256_hex(data);
     if got.eq_ignore_ascii_case(expected) {
         return Ok(());
     }

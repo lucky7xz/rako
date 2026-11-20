@@ -10,8 +10,9 @@ pub struct Tool {
 }
 
 impl Tool {
-    /// Summoning profiles.
+    // Summoning: git clones repositories, curl downloads single files.
     pub const GIT: Tool = Tool { name: "git" };
+    pub const CURL: Tool = Tool { name: "curl" };
     // Batch launch.
     pub const TMUX: Tool = Tool { name: "tmux" };
     pub const HERDR: Tool = Tool { name: "herdr" };

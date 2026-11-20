@@ -4,7 +4,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use super::validate::PROFILE_MAX_SIZE;
 use crate::proc::Tool;
@@ -63,7 +62,7 @@ pub fn is_ssh_url(url: &str) -> bool {
 /// Reports the user's SSH folder and whether none of the usual key files is
 /// in it. With no home directory to look in, nothing is missing.
 pub fn missing_ssh_keys() -> Option<PathBuf> {
-    let ssh_dir = dirs::home_dir()?.join(".ssh");
+    let ssh_dir = crate::host::home_dir()?.join(".ssh");
     let found = ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"].iter().any(|key| ssh_dir.join(key).exists());
     (!found).then_some(ssh_dir)
 }
@@ -128,51 +127,125 @@ fn git_protocols(addr: &str) -> &'static str {
     if unencrypted(addr) { "https:ssh:file:http:git" } else { "https:ssh:file" }
 }
 
-/// Downloads single files over HTTP.
+/// Downloads single files over HTTP by running curl.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HttpDownloader;
 
 impl HttpDownloader {
-    /// Downloads a file from source_url to dst_path. On failure dst_path is
+    /// Downloads a file from source_url to dst_path. Nothing is written until
+    /// the whole body has arrived and passed the checks, and a failed write is
     /// removed, so a partial download never survives. The caller stages
     /// dst_path somewhere temporary and validates before anything reaches the
     /// inventory.
     pub fn download_file(&self, source_url: &str, dst_path: &Path) -> Result<(), String> {
-        // The redirect rule: at most 10, and a download that started on HTTPS
-        // may not be sent to an unencrypted address.
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
-            .max_redirects(10)
-            .https_only(scheme(source_url).as_deref() == Some("https"))
-            .http_status_as_error(false)
-            .user_agent("rako-summon/1.0")
-            .build()
-            .into();
-        let mut resp = agent.get(source_url).call().map_err(|e| format!("failed to download: {e}"))?;
-        if resp.status().as_u16() != 200 {
-            return Err(format!("server returned status {}", resp.status().as_u16()));
-        }
-        if let Some(len) = resp.body().content_length()
-            && len > PROFILE_MAX_SIZE
-        {
-            return Err(format!("file too large ({len} bytes, max {PROFILE_MAX_SIZE} bytes)"));
-        }
-        let mut out = std::fs::File::create(dst_path).map_err(|e| format!("failed to create file: {e}"))?;
-        // Copy limit+1 so an oversized body is detected rather than truncated.
-        let copied = std::io::copy(&mut resp.body_mut().as_reader().take(PROFILE_MAX_SIZE + 1), &mut out);
-        drop(out);
-        match copied {
-            Err(e) => {
-                let _ = std::fs::remove_file(dst_path);
-                Err(format!("failed to write file: {e}"))
-            }
-            Ok(written) if written > PROFILE_MAX_SIZE => {
-                let _ = std::fs::remove_file(dst_path);
-                Err(format!("file too large (>{PROFILE_MAX_SIZE} bytes). This is not a valid profile"))
-            }
-            Ok(_) => Ok(()),
-        }
+        let body = fetch(source_url)?;
+        std::fs::write(dst_path, body).map_err(|e| {
+            let _ = std::fs::remove_file(dst_path);
+            format!("failed to write file: {e}")
+        })
     }
+}
+
+/// What curl writes after the body: a newline and the final response's status.
+const STATUS_TRAILER: &str = "\n%{response_code}";
+/// Room for that trailer when reading curl's output.
+const STATUS_TRAILER_MAX: u64 = 16;
+/// curl's exit code for a body larger than --max-filesize.
+const CURL_FILESIZE_EXCEEDED: i32 = 63;
+
+/// curl, set to fetch source_url under summon's rules. Only http:// and
+/// https:// addresses are fetched: curl also reads file://, ftp:// and more,
+/// which would let an address reach past the web into this machine.
+fn curl_command(source_url: &str) -> Result<std::process::Command, String> {
+    // The protocols the download may use, redirects included (curl applies
+    // --proto to every hop): one that started on HTTPS stays on HTTPS.
+    let protocols = match scheme(source_url).as_deref() {
+        Some("https") => "=https",
+        Some("http") => "=http,https",
+        _ => return Err(format!("{}: rako downloads only http:// and https:// addresses", quote(source_url))),
+    };
+    let max_size = PROFILE_MAX_SIZE.to_string();
+    let mut cmd = Tool::CURL.command([
+        // First, or curl reads ~/.curlrc, which could turn off certificate
+        // checks or send the body elsewhere.
+        "--disable",
+        // {a,b} and [1-9] in the address are literal, not several downloads.
+        "--globoff",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "10",
+        "--proto",
+        protocols,
+        "--max-time",
+        "30",
+        // Refuses a declared length over the limit before the body comes;
+        // fetch enforces the limit on what actually arrives.
+        "--max-filesize",
+        &max_size,
+        "--user-agent",
+        "rako-summon/1.0",
+        "--write-out",
+        STATUS_TRAILER,
+        // --url, so an address starting with a hyphen is never an option.
+        "--url",
+        source_url,
+    ]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    Ok(cmd)
+}
+
+/// Fetches source_url's body: the final response must be 200 and the body at
+/// most PROFILE_MAX_SIZE bytes.
+fn fetch(source_url: &str) -> Result<Vec<u8>, String> {
+    let too_large = || format!("file too large (>{PROFILE_MAX_SIZE} bytes). This is not a valid profile");
+    let mut child = curl_command(source_url)?.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "curl is not installed or not in PATH".to_string(),
+        _ => format!("failed to download: {e}"),
+    })?;
+
+    // Read the limit, one byte more to tell an oversized body from one that
+    // just fits, and the trailer. A body that runs past that stops curl.
+    let cap = PROFILE_MAX_SIZE + 1 + STATUS_TRAILER_MAX;
+    let mut out = Vec::new();
+    let read = match child.stdout.take() {
+        Some(stdout) => stdout.take(cap).read_to_end(&mut out),
+        None => Ok(0),
+    };
+    let capped = out.len() as u64 >= cap;
+    if capped {
+        let _ = child.kill();
+    }
+    let mut said = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut said);
+    }
+    let status = child.wait().map_err(|e| format!("failed to download: {e}"))?;
+
+    if capped || status.code() == Some(CURL_FILESIZE_EXCEEDED) {
+        return Err(too_large());
+    }
+    read.map_err(|e| format!("failed to download: {e}"))?;
+    if !status.success() {
+        let said = said.trim();
+        return Err(format!("failed to download: {}", if said.is_empty() { status.to_string() } else { said.to_string() }));
+    }
+
+    // The trailer is the last thing curl writes, after the whole body, so the
+    // last newline is always its own.
+    let Some(split) = out.iter().rposition(|&b| b == b'\n') else {
+        return Err("failed to download: curl reported no status".to_string());
+    };
+    let code = String::from_utf8_lossy(&out[split + 1..]).into_owned();
+    out.truncate(split);
+    if code != "200" {
+        return Err(format!("server returned status {code}"));
+    }
+    if out.len() as u64 > PROFILE_MAX_SIZE {
+        return Err(too_large());
+    }
+    Ok(out)
 }
 
 /// Extracts a filename from a URL: the last part of its path.
@@ -315,8 +388,15 @@ mod tests {
         [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes(), body].concat()
     }
 
+    fn redirect_to(location: &str) -> Vec<u8> {
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes()
+    }
+
     #[test]
     fn downloader_writes_the_destination() {
+        if !Tool::CURL.found() {
+            return;
+        }
         let tmp = TestDir::new();
         let base = serve(vec![ok_response(b"x = 1\n")]);
         let dst = tmp.join("a.profile.toml");
@@ -327,6 +407,9 @@ mod tests {
     // On failure the destination must not survive.
     #[test]
     fn downloader_rejects_oversized_and_errors() {
+        if !Tool::CURL.found() {
+            return;
+        }
         let tmp = TestDir::new();
         let dst = tmp.join("a.profile.toml");
 
@@ -345,6 +428,143 @@ mod tests {
         let base = serve(vec![b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()]);
         assert_eq!(HttpDownloader.download_file(&base, &dst).unwrap_err(), "server returned status 404");
         assert!(!dst.exists());
+    }
+
+    // curl's ~/.curlrc could turn off certificate checks; --disable only
+    // works as the very first argument.
+    #[test]
+    fn curl_ignores_the_users_config() {
+        let cmd = curl_command("https://example.com/a.profile.toml").unwrap();
+        assert_eq!(cmd.get_program(), "curl");
+        assert_eq!(cmd.get_args().next().unwrap(), "--disable");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args[args.len() - 2..], ["--url", "https://example.com/a.profile.toml"]);
+    }
+
+    // No TLS server here, so the HTTPS rule is checked on the command line:
+    // a download that started on HTTPS may never fall back to HTTP.
+    #[test]
+    fn curl_keeps_https_on_https() {
+        let proto = |url: &str| {
+            let cmd = curl_command(url).unwrap();
+            let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+            let at = args.iter().position(|a| a == "--proto").unwrap();
+            args[at + 1].clone()
+        };
+        assert_eq!(proto("https://example.com/a.toml"), "=https");
+        assert_eq!(proto("HTTPS://example.com/a.toml"), "=https");
+        assert_eq!(proto("http://example.com/a.toml"), "=http,https");
+    }
+
+    // curl reads file://, ftp:// and more; none of them may get through, nor
+    // anything curl could take for an option.
+    #[test]
+    fn downloader_refuses_addresses_off_the_web() {
+        let tmp = TestDir::new();
+        let dst = tmp.join("a.profile.toml");
+        for bad in ["file:///etc/passwd", "FILE:///etc/passwd", "ftp://example.com/a.toml", "dict://example.com/", "a.profile.toml", "/etc/passwd", "-K/etc/passwd", ""] {
+            let err = HttpDownloader.download_file(bad, &dst).unwrap_err();
+            assert!(err.ends_with("rako downloads only http:// and https:// addresses"), "{bad}: {err}");
+            assert!(!dst.exists(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn downloader_follows_redirects_within_the_rules() {
+        if !Tool::CURL.found() {
+            return;
+        }
+        let tmp = TestDir::new();
+        let dst = tmp.join("a.profile.toml");
+        let base = serve(vec![redirect_to("/moved.profile.toml"), ok_response(b"x = 1\n")]);
+        HttpDownloader.download_file(&format!("{base}/a.profile.toml"), &dst).unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "x = 1\n");
+        std::fs::remove_file(&dst).unwrap();
+
+        // Ten redirects are followed; the eleventh is refused, though the
+        // file is there behind it.
+        let chain = |n: usize| [vec![redirect_to("/again"); n], vec![ok_response(b"x = 1\n")]].concat();
+        HttpDownloader.download_file(&serve(chain(10)), &dst).unwrap();
+        std::fs::remove_file(&dst).unwrap();
+        let err = HttpDownloader.download_file(&serve(chain(11)), &dst).unwrap_err();
+        assert!(err.starts_with("failed to download: ") && err.contains("redirects"), "{err}");
+        assert!(!dst.exists());
+    }
+
+    // A server must not be able to send the download off the web: not to a
+    // file on this machine, nor to another protocol (ftp:// is one curl
+    // would follow by default).
+    #[test]
+    fn downloader_refuses_a_redirect_off_the_web() {
+        if !Tool::CURL.found() {
+            return;
+        }
+        let tmp = TestDir::new();
+        let secret = tmp.join("secret");
+        std::fs::write(&secret, "x = \"secret\"\n").unwrap();
+        let dst = tmp.join("a.profile.toml");
+        let other = TcpListener::bind("127.0.0.1:0").unwrap();
+        for location in [format!("file://{}", secret.display()), format!("ftp://{}/a.profile.toml", other.local_addr().unwrap())] {
+            let err = HttpDownloader.download_file(&serve(vec![redirect_to(&location)]), &dst).unwrap_err();
+            assert!(err.starts_with("failed to download: ") && err.contains("not supported or disabled"), "{location}: {err}");
+            assert!(!dst.exists(), "{location}");
+        }
+        other.set_nonblocking(true).unwrap();
+        assert!(other.accept().is_err(), "curl must not have connected to the ftp:// address");
+    }
+
+    // A body with no end stops at the limit rather than filling memory until
+    // the timeout.
+    #[test]
+    fn downloader_stops_an_endless_body() {
+        if !Tool::CURL.found() {
+            return;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+            let chunk = [b'x'; 64 * 1024];
+            while stream.write_all(&chunk).is_ok() {}
+        });
+        let tmp = TestDir::new();
+        let dst = tmp.join("a.profile.toml");
+        let started = std::time::Instant::now();
+        assert!(HttpDownloader.download_file(&base, &dst).unwrap_err().starts_with("file too large (>"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+        assert!(!dst.exists());
+    }
+
+    // Braces and brackets are part of the address, not a pattern that makes
+    // curl fetch several files and join them.
+    #[test]
+    fn downloader_reads_the_address_literally() {
+        if !Tool::CURL.found() {
+            return;
+        }
+        let tmp = TestDir::new();
+        let dst = tmp.join("a.profile.toml");
+        let base = serve(vec![ok_response(b"x = 1\n"), ok_response(b"y = 2\n")]);
+        HttpDownloader.download_file(&format!("{base}/a[1-2]{{x,y}}.profile.toml"), &dst).unwrap();
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "x = 1\n");
+    }
+
+    // The status follows the body, so a body that ends like a status line
+    // must not be read as one.
+    #[test]
+    fn downloader_keeps_the_body_apart_from_the_status() {
+        if !Tool::CURL.found() {
+            return;
+        }
+        let tmp = TestDir::new();
+        let dst = tmp.join("a.profile.toml");
+        for body in [&b"x = 1\n404"[..], b"no newline at all", b"", b"\n"] {
+            let base = serve(vec![ok_response(body)]);
+            HttpDownloader.download_file(&base, &dst).unwrap();
+            assert_eq!(std::fs::read(&dst).unwrap(), body);
+        }
     }
 
     #[test]

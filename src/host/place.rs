@@ -6,9 +6,10 @@ pub fn work_dir() -> std::io::Result<PathBuf> {
     std::env::current_dir()
 }
 
-/// The user's home directory, or None when there is none to find.
+/// The user's home directory, or None when there is none to find. On Unix
+/// that is $HOME, else the password database's entry for the user.
 pub fn home_dir() -> Option<PathBuf> {
-    ::dirs::home_dir()
+    std::env::home_dir().filter(|h| !h.as_os_str().is_empty())
 }
 
 /// Makes dir rako's working directory and returns where that is: reading the

@@ -773,14 +773,13 @@ mod tests {
     // The pin is verified before the TOML parser ever touches the bytes.
     #[test]
     fn sha256_pins_a_download() {
-        use sha2::{Digest, Sha256};
         let w = World::new();
         let mut s = w.summoner(true, DECK);
         s.sha256 = "0".repeat(64);
         assert!(s.summon(HTTPS).unwrap_err().starts_with("sha256 MISMATCH"));
         assert!(!w.cfg().join("git.profile.toml").exists());
 
-        s.sha256 = hex::encode(Sha256::digest(DECK.as_bytes())).to_uppercase();
+        s.sha256 = crate::summon::sha256_hex(DECK.as_bytes()).to_uppercase();
         s.summon(HTTPS).unwrap();
         assert!(w.cfg().join("git.profile.toml").exists());
     }
@@ -798,7 +797,7 @@ mod tests {
         let (sha, rev) = ("a".repeat(64), "a".repeat(40));
         let err = pinned("", "").summon("http://example.com/git.profile.toml").unwrap_err();
         assert!(err.contains("is not encrypted") && err.contains("--sha256"), "{err}");
-        pinned(&hex::encode(<sha2::Sha256 as sha2::Digest>::digest(DECK.as_bytes())), "")
+        pinned(&crate::summon::sha256_hex(DECK.as_bytes()), "")
             .summon("http://example.com/git.profile.toml")
             .unwrap();
         assert!(pinned("", &rev).summon(HTTPS).unwrap_err().starts_with("--rev pins git clones"));
