@@ -33,10 +33,25 @@ pub fn run() -> i32 {
     {
         return code;
     }
+    let Some(arg) = cwd_file else { return run_tui(glassroot) };
+    let config_dir = match lair::config_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("could not get config dir: {e}");
+            return 1;
+        }
+    };
+    // The file is written in rako's folder only, so a wrong name is refused
+    // now, not after a session.
+    let name = match lair::cwd_name(&config_dir, &arg) {
+        Ok(name) => name,
+        Err(e) => {
+            eprintln!("rako: {e}");
+            return 1;
+        }
+    };
     let code = run_tui(glassroot);
-    if let Some(path) = cwd_file {
-        write_cwd_file(Path::new(&path));
-    }
+    write_cwd_file(&config_dir, &name);
     code
 }
 
@@ -284,33 +299,36 @@ fn run_internal_purge(command: &str) -> bool {
     }
 }
 
-/// Accepts both "--cwd-file=PATH" and "--cwd-file PATH".
+/// Accepts both "--cwd-file=PATH" and "--cwd-file PATH". An empty value, or
+/// a bare flag at the end, is no flag.
 fn cwd_file_arg(args: &[String]) -> Option<String> {
-    args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--cwd-file=") {
-        Some(v) => Some(v.to_string()),
-        None if a == "--cwd-file" => args.get(i + 1).cloned(),
-        None => None,
-    })
+    args.iter()
+        .enumerate()
+        .find_map(|(i, a)| match a.strip_prefix("--cwd-file=") {
+            Some(v) => Some(v.to_string()),
+            None if a == "--cwd-file" => args.get(i + 1).cloned(),
+            None => None,
+        })
+        .filter(|v| !v.is_empty())
 }
 
-/// Reports the directory rako is ending in. The shell owns the file, and a
-/// failure means the wrapper won't cd: tell the user on stderr.
-fn write_cwd_file(path: &Path) {
+/// Reports the directory rako is ending in, in name in rako's folder. The
+/// shell owns the file, so a failure is reported, not fatal: the wrapper
+/// then won't cd, so the user is told on stderr.
+fn write_cwd_file(config_dir: &Path, name: &str) {
+    if let Some(failure) = cwd_file_failure(config_dir, name) {
+        eprintln!("{failure}");
+    }
+}
+
+/// Writes the cwd file; what went wrong, if anything, as the user reads it.
+fn cwd_file_failure(config_dir: &Path, name: &str) -> Option<String> {
     let cwd = match host::work_dir() {
         Ok(cwd) => cwd,
-        Err(e) => {
-            eprintln!("rako: could not resolve the working directory for --cwd-file: {e}");
-            return;
-        }
+        Err(e) => return Some(format!("rako: could not resolve the working directory for --cwd-file: {e}")),
     };
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let written = options.open(path).and_then(|mut f| f.write_all(cwd.to_string_lossy().as_bytes()));
-    if let Err(e) = written {
-        eprintln!("rako: could not write --cwd-file {}: {e}", path.display());
-    }
+    let err = lair::write_cwd(config_dir, name, &cwd.to_string_lossy()).err()?;
+    Some(format!("rako: could not write --cwd-file {name}: {err}"))
 }
 
 /// Carries out plan in the terminal the TUI has just left, and pauses for a
@@ -418,21 +436,40 @@ mod tests {
     }
 
     #[test]
-    fn cwd_file_takes_both_spellings() {
-        assert_eq!(cwd_file_arg(&args(&["rako", "--cwd-file=/tmp/x"])).as_deref(), Some("/tmp/x"));
-        assert_eq!(cwd_file_arg(&args(&["rako", "--cwd-file", "/tmp/y"])).as_deref(), Some("/tmp/y"));
-        assert_eq!(cwd_file_arg(&args(&["rako", "--cwd-file"])), None);
-        assert_eq!(cwd_file_arg(&args(&["rako"])), None);
+    fn cwd_file_arg_cases() {
+        for (name, list, want) in [
+            ("absent", &["rako"][..], None),
+            ("equals form", &["rako", "--cwd-file=/tmp/x"], Some("/tmp/x")),
+            ("separate form", &["rako", "--cwd-file", "/tmp/x"], Some("/tmp/x")),
+            ("alongside glassroot", &["rako", "--glassroot", "--cwd-file=/tmp/x"], Some("/tmp/x")),
+            ("empty value is absent", &["rako", "--cwd-file="], None),
+            // A trailing bare flag has nothing to consume; treat it as absent
+            // rather than reading past the end of the arguments.
+            ("trailing bare flag", &["rako", "--cwd-file"], None),
+            // The wrapper quotes "$f", so a path with spaces arrives as one arg.
+            ("path with spaces", &["rako", "--cwd-file", "/tmp/a b"], Some("/tmp/a b")),
+        ] {
+            assert_eq!(cwd_file_arg(&args(list)).as_deref(), want, "{name}");
+        }
     }
 
     #[test]
     fn the_cwd_file_is_private_and_holds_the_working_directory() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = TestDir::new();
-        let path = tmp.join("cwd");
-        write_cwd_file(&path);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), std::env::current_dir().unwrap().to_string_lossy());
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        write_cwd_file(tmp.path(), "cwd.out");
+        assert_eq!(tmp.read("cwd.out"), std::env::current_dir().unwrap().to_string_lossy());
+        assert_eq!(std::fs::metadata(tmp.join("cwd.out")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    // The shell owns the file; rako refusing to exit over it would be worse
+    // than a missing cd, but the failure must reach the user.
+    #[test]
+    fn an_unwritable_cwd_file_is_survivable_and_said() {
+        let tmp = TestDir::new();
+        let failure = cwd_file_failure(&tmp.join("no-such-dir"), "cwd.out").expect("a failure");
+        assert!(failure.contains("--cwd-file"), "{failure}");
+        write_cwd_file(&tmp.join("no-such-dir"), "cwd.out");
     }
 
     // A plan with nothing to run is logged and left out of a batch; a cell

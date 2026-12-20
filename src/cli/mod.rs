@@ -147,7 +147,7 @@ pub fn print_usage() {
         &["Flag", "Description"],
         &rows(&[
             ["--glassroot", "Kiosk mode: only the equipped profiles, nothing else"],
-            ["--cwd-file <path>", "Write the directory rako ends in to <path>"],
+            ["--cwd-file <path>", "Write the directory rako ends in to <path>, a cwd.* file in rako's folder"],
         ]),
     );
 }

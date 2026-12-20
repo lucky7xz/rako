@@ -4,6 +4,7 @@
 //! (cap-std), not by a check someone has to remember.
 
 mod bootstrap;
+mod cwd;
 mod discover;
 mod files;
 mod install;
@@ -25,6 +26,7 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 
 pub use bootstrap::{restore_bootstrap, restore_core_profile, write_settings_template};
+pub use cwd::{cwd_name, write_cwd};
 pub use discover::{check_profile_file, discover_profiles_with_errors};
 pub use files::{check_layout, exists, read_file, same_file};
 pub use install::{install_asset, install_profile, install_spec, make_inventory, make_specs};
