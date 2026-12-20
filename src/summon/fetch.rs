@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use super::validate::PROFILE_MAX_SIZE;
-use crate::proc::Tool;
+use crate::proc::{Command, Tool};
 use crate::text::quote;
 
 /// Checks if the URL points to a git repository.
@@ -62,7 +62,7 @@ pub fn is_ssh_url(url: &str) -> bool {
 /// Reports the user's SSH folder and whether none of the usual key files is
 /// in it. With no home directory to look in, nothing is missing.
 pub fn missing_ssh_keys() -> Option<PathBuf> {
-    let ssh_dir = crate::host::home_dir()?.join(".ssh");
+    let ssh_dir = std::env::home_dir().filter(|h| !h.as_os_str().is_empty())?.join(".ssh");
     let found = ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"].iter().any(|key| ssh_dir.join(key).exists());
     (!found).then_some(ssh_dir)
 }
@@ -78,7 +78,7 @@ pub fn git_head(dir: &Path) -> Result<String, String> {
 }
 
 /// git, run in the checkout at dir.
-fn git(dir: &Path, args: &[&str]) -> std::process::Command {
+fn git(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Tool::GIT.command(["-C"]);
     cmd.arg(dir).args(args).stdin(Stdio::null());
     cmd
@@ -156,7 +156,7 @@ const CURL_FILESIZE_EXCEEDED: i32 = 63;
 /// curl, set to fetch source_url under summon's rules. Only http:// and
 /// https:// addresses are fetched: curl also reads file://, ftp:// and more,
 /// which would let an address reach past the web into this machine.
-fn curl_command(source_url: &str) -> Result<std::process::Command, String> {
+fn curl_command(source_url: &str) -> Result<Command, String> {
     // The protocols the download may use, redirects included (curl applies
     // --proto to every hop): one that started on HTTPS stays on HTTPS.
     let protocols = match scheme(source_url).as_deref() {

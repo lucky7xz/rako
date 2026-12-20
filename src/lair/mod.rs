@@ -148,9 +148,7 @@ pub fn destroy(dir: &Path) -> Result<()> {
         Err(e) => return Err(e),
         Ok(_) => {}
     }
-    if std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Ok(std::fs::remove_file(dir)?);
-    }
+    // A link is removed itself: remove_dir_all does not follow it.
     Ok(std::fs::remove_dir_all(dir)?)
 }
 

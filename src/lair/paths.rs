@@ -28,7 +28,9 @@ pub const HISTORY_ARCHIVE_NAME: &str = "history.log.old";
 /// rako's root config directory: ~/.config/rako on every OS, or
 /// $XDG_CONFIG_HOME/rako when that is set. It errors rather than guess.
 pub fn config_dir() -> Result<PathBuf> {
-    config_dir_from(std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from), crate::host::home_dir())
+    // An empty $HOME is none, as Go's os.UserHomeDir has it.
+    let home = std::env::home_dir().filter(|h| !h.as_os_str().is_empty());
+    config_dir_from(std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from), home)
 }
 
 fn config_dir_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Result<PathBuf> {

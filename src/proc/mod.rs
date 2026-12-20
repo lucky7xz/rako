@@ -10,12 +10,15 @@ mod tool;
 
 use std::fmt;
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 
 pub use editor::editor;
 pub use relay::{told_to_end, watch_signals};
 pub use replace::replace;
 pub use tool::{Tool, look_path};
+/// What Tool::command builds; named here so its users need not reach for
+/// std::process themselves.
+pub use std::process::Command;
 
 use crate::launch::{self, Plan};
 
