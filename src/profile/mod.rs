@@ -9,7 +9,7 @@ mod lint;
 
 pub use decode::{Written, decode, written_commands};
 pub use grid::{build_grid, covered_by, find_cell, flaws, parse_address, placed, shown_at};
-pub use lint::{DISTRO_KEYWORDS, Finding, Level, lint, variant_keys};
+pub use lint::{Finding, Level, lint};
 
 /// A single item in a command dropdown.
 #[derive(Debug, Clone, Default, PartialEq)]

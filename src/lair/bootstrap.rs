@@ -148,6 +148,7 @@ mod tests {
     use super::super::testdir::TestDir;
     use super::*;
     use crate::profile::{self, Level};
+    use crate::registry;
     use crate::settings;
 
     fn all_shipped() -> Vec<String> {
@@ -294,9 +295,18 @@ mod tests {
     // description means a platform was forgotten.
     #[test]
     fn the_core_deck_resolves_everywhere() {
-        for target in profile::variant_keys().into_iter().filter(|k| *k != "linux_generic" && *k != "linux_immutable") {
-            for chain in [vec![target.to_string()], vec!["linux_immutable".to_string(), target.to_string()]] {
-                if chain.len() == 2 && !target.starts_with("linux_") {
+        let targets = [
+            "linux_debian", "linux_arch", "linux_fedora", "linux_void",
+            "linux_nixos", "linux_immutable", "linux_generic", "macos", "windows",
+        ];
+        for target in targets {
+            let own = match target {
+                "linux_immutable" => vec![target.to_string(), "linux_generic".to_string()], // on an unknown base
+                _ => registry::chain(registry::PLATFORM, target),
+            };
+            let immutable = [vec!["linux_immutable".to_string()], own.clone()].concat();
+            for chain in [own, immutable] {
+                if chain[0] == "linux_immutable" && !target.starts_with("linux_") {
                     continue;
                 }
                 let (pf, problems) = profile::decode(CORE_PROFILE, &chain).unwrap();

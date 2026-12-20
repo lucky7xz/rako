@@ -6,9 +6,10 @@ use crate::text::{quote, quote_ascii};
 use crate::tomlx::{self, Fields, Table, Value};
 
 /// Decodes a profile file the way the loader does: the error is a TOML
-/// error, the problems what validation rejects. targets are the platform's
-/// variant keys, most specific first; each command becomes the text written
-/// for them. A caller that only validates passes none.
+/// error, the problems what validation rejects. targets is the platform's
+/// chain (host::targets), most specific first; each command becomes the text
+/// written for the first key of it that has one. A caller that only validates
+/// passes none.
 pub fn decode(raw: &[u8], targets: &[String]) -> Result<(File, Vec<String>), String> {
     let doc = tomlx::parse(raw)?;
     let (written, unknown) = RawProfile::read(&doc)?;
@@ -116,12 +117,12 @@ fn find_key_line(raw: &[u8], key: &str) -> usize {
 //   command = "echo same everywhere"
 //   command = { linux_debian = "apt ...", linux_arch = "pacman ...", macos = "brew ..." }
 //
-// Keys come from a closed vocabulary (variant_keys). Keys are tried most
-// specific first, then linux_generic: on an image-managed host that is
-// linux_immutable, then the base distro, so only cells that install something
-// need the immutable variant. No match: the command stays empty (the cell
-// renders, Enter reports "no command configured") and a note naming the
-// available variants is appended to the description.
+// Keys come from a closed set, registry::PLATFORM. They are tried in chain
+// order, which the registry decides: on an image-managed host
+// linux_immutable, then the base distro, then linux_generic, so only cells
+// that install something need the immutable variant. No match: the command
+// stays empty (the cell renders, Enter reports "no command configured") and a
+// note naming the available variants is appended to the description.
 
 /// A command as written in a profile: plain text, or one text per platform.
 #[derive(Debug, Clone, Default)]
@@ -153,25 +154,18 @@ impl CommandText {
         }
     }
 
-    /// Chooses the text for targets, the platform's variant keys, most
-    /// specific first. A table with no variant for them yields no command and
-    /// a note saying so. With no targets at all nothing is picked and nothing
+    /// Chooses the text for the first key of targets, the platform's chain,
+    /// that has one. A table with no variant for them yields no command and a
+    /// note saying so. With no targets at all nothing is picked and nothing
     /// noted: enough for callers that only validate.
     fn pick(&self, targets: &[String]) -> (String, String) {
         let Some(variants) = &self.variants else {
             return (self.plain.clone(), String::new());
         };
-        let (Some(first), Some(base)) = (targets.first(), targets.last()) else {
+        let Some(first) = targets.first() else {
             return (String::new(), String::new());
         };
         if let Some(v) = targets.iter().find_map(|t| variants.get(t)) {
-            return (v.clone(), String::new());
-        }
-        // The last target is the base platform, so it decides whether the
-        // generic Linux fallback applies.
-        if base.starts_with("linux_")
-            && let Some(v) = variants.get("linux_generic")
-        {
             return (v.clone(), String::new());
         }
         let keys: Vec<&str> = variants.keys().map(String::as_str).collect();
@@ -394,8 +388,13 @@ impl RawCommand {
 mod tests {
     use super::*;
 
+    /// The chain to resolve for: one key's chain as the registry builds it
+    /// (drako's pinPlatform), or several keys as given (pinPlatformChain).
     fn targets(keys: &[&str]) -> Vec<String> {
-        keys.iter().map(|k| k.to_string()).collect()
+        match keys {
+            [one] => crate::registry::chain(crate::registry::PLATFORM, one),
+            _ => keys.iter().map(|k| k.to_string()).collect(),
+        }
     }
 
     /// Decodes src for a platform, without validating it.

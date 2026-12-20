@@ -11,6 +11,7 @@ pub mod localpath;
 pub mod multiplex;
 pub mod proc;
 pub mod profile;
+pub mod registry;
 pub mod settings;
 pub mod summon;
 pub mod text;

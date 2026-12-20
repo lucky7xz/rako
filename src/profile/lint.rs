@@ -10,6 +10,7 @@ use std::fmt;
 
 use super::{decode, flaws};
 use crate::glyph;
+use crate::registry;
 use crate::text::quote;
 use crate::tomlx::{self, Table, Value};
 
@@ -41,29 +42,6 @@ pub(crate) fn errorf(msg: String) -> Finding {
 
 pub(crate) fn warnf(msg: String) -> Finding {
     Finding { level: Level::Warning, msg }
-}
-
-/// What each Linux variant key means: the /etc/os-release ids (matched by
-/// prefix) that select it. To add a distro, append its id to the right list
-/// or add an entry; the key then joins the vocabulary below and host detects
-/// it.
-pub const DISTRO_KEYWORDS: &[(&str, &[&str])] = &[
-    ("linux_arch", &["arch", "manjaro", "endeavouros", "cachy", "garuda", "omarchy"]),
-    ("linux_debian", &["debian", "ubuntu", "pop", "mint", "kali", "mx", "zorin", "elementary", "neon"]),
-    ("linux_fedora", &["fedora", "rhel", "centos", "nobara"]),
-    ("linux_nixos", &["nixos"]),
-    ("linux_suse", &["suse", "opensuse", "sles"]),
-    ("linux_void", &["void"]),
-];
-
-/// The closed vocabulary for command variant tables, sorted: every distro
-/// key, plus the generic fallbacks. linux_immutable is listed by hand: host
-/// probes it from the filesystem, not from /etc/os-release.
-pub fn variant_keys() -> Vec<&'static str> {
-    let mut keys = vec!["linux_generic", "linux_immutable", "macos", "windows"];
-    keys.extend(DISTRO_KEYWORDS.iter().map(|(k, _)| *k));
-    keys.sort_unstable();
-    keys
 }
 
 /// What the loader says about the deck: what it refuses (errors), and the
@@ -235,7 +213,7 @@ fn check_command_value(label: &str, v: Option<&Value>, has_items: bool) -> Vec<F
         Some(Value::String(_)) => Vec::new(),
         Some(Value::Table(t)) if t.is_empty() => vec![errorf(format!("{label} has an empty variant table"))],
         Some(Value::Table(t)) => {
-            let known = variant_keys();
+            let known = registry::names(registry::PLATFORM);
             let mut fs = Vec::new();
             for (k, raw) in t {
                 if !known.contains(&k.as_str()) {
@@ -415,25 +393,6 @@ items = [{ name = "i", command = "echo", Danger = true }]
         assert!(
             warned.len() == 1 && warned[0].msg.contains("name holds") && warned[0].msg.contains("\"👩🏫 Grown-ups\""),
             "{warned:?}"
-        );
-    }
-
-    #[test]
-    fn variant_keys_are_sorted_and_closed() {
-        assert_eq!(
-            variant_keys(),
-            [
-                "linux_arch",
-                "linux_debian",
-                "linux_fedora",
-                "linux_generic",
-                "linux_immutable",
-                "linux_nixos",
-                "linux_suse",
-                "linux_void",
-                "macos",
-                "windows"
-            ]
         );
     }
 }
