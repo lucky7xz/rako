@@ -11,7 +11,8 @@ deck — grids, dropdowns, per-platform command variants ([the Weaver](https://g
 specs, themes — works unchanged in both tools.
 
 rako exists to answer a different question: is it better in Rust, with [ratatui](https://ratatui.rs) instead of bubbletea? 
--> There have not been any clear advantages so far...
+-> There have not been any clear advantages so far, although deterministic dropping of memory may improve security to some degree (as compared to go's gc).
+
 
 ## Build
 
