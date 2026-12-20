@@ -108,9 +108,8 @@ mod tests {
         result.unwrap();
         let script = tmp.join("rako/luadeck_example/demo.lua").to_string_lossy().into_owned();
         run(&script, &[]).unwrap();
-        let (profiles, broken) = crate::lair::discover_profiles_with_errors(&tmp.join("rako/inventory"), &[]);
-        assert!(broken.is_empty(), "{broken:?}");
-        let names: Vec<&str> = profiles.iter().map(|p| p.name.as_str()).collect();
-        assert!(names.contains(&"demo-grid") && names.contains(&"demo-hello"), "{names:?}");
+        for deck in ["inventory/demo-grid.profile.toml", "inventory/demo-hello.profile.toml"] {
+            crate::lair::check_profile_file(&tmp.join("rako"), deck).unwrap_or_else(|e| panic!("{deck}: {e}"));
+        }
     }
 }

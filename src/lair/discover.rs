@@ -17,21 +17,11 @@ pub fn check_profile_file(config_dir: &Path, name: impl AsRef<Path>) -> Result<(
     if problems.is_empty() { Ok(()) } else { Err(Error::refused(problems.join("; "))) }
 }
 
-/// Scans config_dir for *.profile.toml files and returns the parseable
-/// profiles (sorted by name) plus a parse-error entry for every file that
-/// could not be loaded or fails validation. Commands are resolved for
-/// targets, the platform's variant keys.
-pub fn discover_profiles_with_errors(
-    config_dir: &Path,
-    targets: &[String],
-) -> (Vec<ProfileInfo>, Vec<ProfileParseError>) {
-    match Lair::open(config_dir) {
-        Ok(l) => l.discover_profiles(targets),
-        Err(_) => (Vec::new(), Vec::new()),
-    }
-}
-
 impl Lair {
+    /// Scans the config folder for *.profile.toml files and returns the
+    /// parseable profiles (sorted by name) plus a parse-error entry for every
+    /// file that could not be loaded or fails validation. Commands are
+    /// resolved for targets, the platform's chain.
     pub(super) fn discover_profiles(&self, targets: &[String]) -> (Vec<ProfileInfo>, Vec<ProfileParseError>) {
         let Ok(entries) = self.entries(".") else {
             return (Vec::new(), Vec::new());
@@ -105,7 +95,7 @@ mod tests {
         tmp.write("notes.toml", "ignored");
         tmp.write("inventory/stashed.profile.toml", DECK);
         tmp.mkdir("folder.profile.toml");
-        let (profiles, broken) = discover_profiles_with_errors(tmp.path(), &[]);
+        let (profiles, broken) = Lair::open(tmp.path()).unwrap().discover_profiles(&[]);
         assert_eq!(profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["alpha", "zeta"]);
         assert_eq!(profiles[0].path, tmp.join("alpha.profile.toml"));
         assert_eq!(broken.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["bad", "nogrid"]);
@@ -117,7 +107,7 @@ mod tests {
     fn a_flawed_deck_still_loads() {
         let tmp = TestDir::new();
         tmp.write("far.profile.toml", "x = 1\ny = 1\n[[commands]]\nname = \"far\"\ncommand = \"x\"\ncol = \"d\"\nrow = 5\n");
-        let (profiles, broken) = discover_profiles_with_errors(tmp.path(), &[]);
+        let (profiles, broken) = Lair::open(tmp.path()).unwrap().discover_profiles(&[]);
         assert!(broken.is_empty());
         assert_eq!(profiles[0].flaws.len(), 1);
     }
@@ -133,7 +123,7 @@ mod tests {
         tmp.write(odd, DECK);
         tmp.write(&format!("inventory/{odd}"), DECK);
         tmp.write("inventory/fine.profile.toml", DECK);
-        let (profiles, broken) = discover_profiles_with_errors(tmp.path(), &[]);
+        let (profiles, broken) = Lair::open(tmp.path()).unwrap().discover_profiles(&[]);
         assert!(profiles.is_empty());
         assert_eq!(broken.len(), 1);
         assert!(

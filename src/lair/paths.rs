@@ -57,11 +57,6 @@ pub fn specs_dir(config_dir: &Path) -> PathBuf {
     config_dir.join(SPECS_DIR_NAME)
 }
 
-/// Where the assets bundled with one profile live.
-pub fn assets_dir(config_dir: &Path, profile_name: &str) -> PathBuf {
-    config_dir.join(ASSETS_DIR_NAME).join(profile_name)
-}
-
 /// Where purged files are moved instead of being deleted.
 pub fn trash_dir(config_dir: &Path) -> PathBuf {
     config_dir.join(TRASH_DIR_NAME)
@@ -88,16 +83,6 @@ pub fn log_file(config_dir: &Path) -> PathBuf {
     config_dir.join(LOG_FILE_NAME)
 }
 
-/// Records launched commands.
-pub fn history_file(config_dir: &Path) -> PathBuf {
-    config_dir.join(HISTORY_FILE_NAME)
-}
-
-/// Every log rako writes, rotated backups included: exactly what
-/// "rako purge --logs" deletes.
-pub fn log_files(config_dir: &Path) -> Vec<PathBuf> {
-    super::LOG_FILE_NAMES.iter().map(|name| config_dir.join(name)).collect()
-}
 
 #[cfg(test)]
 mod tests {
@@ -116,34 +101,25 @@ mod tests {
         assert!(config_dir_from(None, None).is_err());
     }
 
-    // The join helpers are pure builders; one table covers them all, so a
-    // renamed location changes one constant and one line here.
+    // One table pins every well-known location, so a renamed one changes one
+    // constant and one line here.
     #[test]
     fn well_known_locations() {
         let d = Path::new("/c");
         for (got, want) in [
             (inventory_dir(d), "/c/inventory"),
             (specs_dir(d), "/c/specs"),
-            (assets_dir(d, "git"), "/c/assets/git"),
             (trash_dir(d), "/c/trash"),
             (config_file(d), "/c/config.toml"),
             (pivot_file(d), "/c/pivot.toml"),
             (themes_file(d), "/c/themes.toml"),
             (log_file(d), "/c/rako.log"),
-            (history_file(d), "/c/history.log"),
+            // Opened by name only (rotation, purge --logs): the name is the location.
+            (PathBuf::from(LOG_ARCHIVE_NAME), "rako.log.old"),
+            (PathBuf::from(HISTORY_FILE_NAME), "history.log"),
+            (PathBuf::from(HISTORY_ARCHIVE_NAME), "history.log.old"),
         ] {
             assert_eq!(got, Path::new(want));
         }
-    }
-
-    // "rako purge --logs" deletes exactly log_files, so it must list the
-    // rotated backups too.
-    #[test]
-    fn log_files_include_archives() {
-        let files = log_files(Path::new("/c"));
-        for want in ["/c/rako.log", "/c/rako.log.old", "/c/history.log", "/c/history.log.old"] {
-            assert!(files.contains(&PathBuf::from(want)), "{want}");
-        }
-        assert_eq!(files.len(), 4);
     }
 }

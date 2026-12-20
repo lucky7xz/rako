@@ -174,13 +174,14 @@ mod tests {
         assert_eq!(tmp.read("rako.log.old").len(), LOG_CAP as usize + 1);
     }
 
-    // delete_logs removes the logs that are there, names them, and removes a
-    // linked log's link, never its target.
+    // delete_logs removes the logs that are there, rotated archives included,
+    // names them, and removes a linked log's link, never its target.
     #[test]
     fn delete_logs_names_what_it_deleted() {
         let tmp = TestDir::new();
         let cfg = tmp.mkdir("rako");
         tmp.write("rako/rako.log", "x");
+        tmp.write("rako/rako.log.old", "x");
         tmp.write("rako/history.log.old", "x");
         tmp.write("rako/config.toml", "kept");
         #[cfg(unix)]
@@ -192,7 +193,7 @@ mod tests {
         result.unwrap();
         #[cfg(unix)]
         {
-            assert_eq!(deleted, ["rako.log", "history.log", "history.log.old"]);
+            assert_eq!(deleted, ["rako.log", "rako.log.old", "history.log", "history.log.old"]);
             assert_eq!(tmp.read("elsewhere.log"), "target");
         }
         assert!(!cfg.join("rako.log").exists() && cfg.join("config.toml").exists());

@@ -28,7 +28,7 @@ use cap_std::fs::Dir;
 
 pub use bootstrap::{restore_bootstrap, restore_core_profile, write_settings_template};
 pub use cwd::{cwd_name, write_cwd};
-pub use discover::{check_profile_file, discover_profiles_with_errors};
+pub use discover::check_profile_file;
 pub use files::{check_layout, exists, read_file, same_file};
 pub use install::{install_asset, install_profile, install_spec, make_inventory, make_specs};
 pub use linktarget::{count_links, dir_link_target, link_target};
