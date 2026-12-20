@@ -342,6 +342,12 @@ impl Model {
                     self.inventory.status = "Place the held item before applying".to_string();
                     return Vec::new();
                 }
+                // Apply rearranges profiles, it does not switch them: when
+                // nothing has asked for a profile yet, the reload asks for the
+                // one on screen instead of taking the first in the new order.
+                if self.profile.session_profile.is_empty() && self.setup.profile.is_empty() && !self.profile.rescue {
+                    self.profile.session_profile = self.profile.deck_name().to_string();
+                }
                 vec![Cmd::Send(apply_inventory_changes(&self.profile.config_dir, &self.inventory.state.visible))]
             }
             Focus::Rescue => {

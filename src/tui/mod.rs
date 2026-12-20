@@ -39,6 +39,9 @@ mod update;
 mod view;
 mod viewport;
 
+#[cfg(test)]
+mod tests;
+
 pub use key::Key;
 pub use model::{Action, DetailState, Model, Msg, Outcome, Session, Setup};
 pub use run::run;
