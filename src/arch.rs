@@ -8,8 +8,6 @@
 //! std::fs; fs::write(..)` is std::fs::write. Arguments of macros (format!,
 //! vec!, assert! …) are read as expressions too.
 
-#![cfg(test)]
-
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 

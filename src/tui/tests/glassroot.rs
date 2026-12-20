@@ -22,7 +22,7 @@ fn glassroot_model(glassroot: bool) -> Model {
 fn glassroot_blocks_restricted_keys() {
     for (name, k) in [("inventory", "i"), ("path mode", "tab"), ("lock toggle", "r")] {
         let mut m = glassroot_model(true);
-        let locked_before = m.profile.locked.clone();
+        let locked_before = m.profile.locked;
         let cmds = m.update(Msg::Key(key(k)));
         assert_eq!(m.mode, Mode::Grid, "{name}: the key must be a no-op");
         assert!(cmds.is_empty(), "{name}: a blocked key issued {cmds:?}");

@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn platform_groups() {
         for k in PLATFORM {
-            assert!(!(k.group == Group::Os && !k.ids.is_empty()), "{}: an OS key has os-release ids", k.name);
+            assert!(k.group != Group::Os || k.ids.is_empty(), "{}: an OS key has os-release ids", k.name);
         }
     }
 
