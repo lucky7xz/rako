@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+#[cfg(test)]
+mod arch;
 pub mod cli;
 pub mod equip;
 pub mod glyph;

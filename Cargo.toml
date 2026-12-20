@@ -27,3 +27,5 @@ signal-hook = { version = "0.3.18", default-features = false, features = ["itera
 [dev-dependencies]
 # Tests only: the Sudo Switch test counts commands with drako's own pattern.
 regex = "1.13.1"
+# Tests only: the arch test reads rako's source (ratatui already builds it).
+syn = { version = "2.0.119", features = ["full", "visit"] }
