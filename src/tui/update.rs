@@ -401,7 +401,7 @@ impl Model {
 
     /// Shows the oldest notice from the host as a popup, once. With none
     /// left, or while the mode is protected, it changes nothing.
-    fn present_next_notice(&mut self) {
+    pub(super) fn present_next_notice(&mut self) {
         if self.notices.is_empty() || self.protects_mode() {
             return;
         }

@@ -124,3 +124,22 @@ pub(super) fn fresh_config_dir() -> crate::lair::testdir::TestDir {
 pub(super) fn deck(cell: &str) -> String {
     format!("x = 1\ny = 1\n[[commands]]\nname = \"{cell}\"\ncommand = \"true\"\nrow = 0\ncol = \"a\"\n")
 }
+
+/// Profiles alpha and beta, each a 1x1 file in a folder of its own, on
+/// alpha; the folder lives as long as the TestDir (drako's switchTestModel).
+pub(super) fn switch_test_model() -> (Model, crate::lair::testdir::TestDir) {
+    let dir = crate::lair::testdir::TestDir::new();
+    let mut m = model_with(Config { x: 1, y: 1, ..Config::default() }, Mode::Grid);
+    for name in ["alpha", "beta"] {
+        let rel = format!("{name}.profile.toml");
+        dir.write(&rel, "x = 1\ny = 1\n");
+        m.profile.profiles.push(crate::lair::ProfileInfo {
+            name: name.into(),
+            path: dir.join(&rel),
+            profile: crate::profile::File { x: 1, y: 1, ..crate::profile::File::default() },
+            ..crate::lair::ProfileInfo::default()
+        });
+    }
+    m.profile.base = m.config.clone();
+    (m, dir)
+}
