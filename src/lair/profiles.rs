@@ -151,7 +151,7 @@ pub fn move_to_trash(config_dir: &Path, file: impl AsRef<Path>) -> Result<()> {
 }
 
 impl Lair {
-    fn move_to_trash(&self, src: &Path) -> Result<()> {
+    pub(super) fn move_to_trash(&self, src: &Path) -> Result<()> {
         self.stat(src)?;
         self.mkdir_all(TRASH_DIR_NAME)?;
         let base = format!(

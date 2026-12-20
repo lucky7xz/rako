@@ -6,13 +6,14 @@ mod explain;
 mod ls;
 mod open;
 mod purge;
+mod refresh;
 mod run;
 mod runlua;
 mod spec;
 mod summon;
 mod table;
 
-use std::io::Write;
+use std::io::{BufRead, Write};
 
 pub use open::{handle_open_command, open_path};
 pub use purge::{PurgeError, execute_purge};
@@ -49,6 +50,7 @@ pub fn handle_cli(args: &[String]) -> Option<i32> {
         "restore-bootstrap" | "--restore-bootstrap" | "restore-core" | "--restore-core" => {
             handle_restore_bootstrap_command()
         }
+        "refresh-bootstrap" => refresh::handle_refresh_bootstrap_command(),
         "explain" | "--explain" => explain::handle_explain_command(args),
         "run" => run::handle_run_command(args),
         "run-lua" => runlua::handle_run_lua_command(args),
@@ -93,6 +95,7 @@ const FOLDER_COMMANDS: &[&str] = &[
     "--restore-bootstrap",
     "restore-core",
     "--restore-core",
+    "refresh-bootstrap",
     "explain",
     "--explain",
     "run",
@@ -133,6 +136,7 @@ pub fn print_usage() {
             ["stash <name>", "Stash a spec's profiles to the inventory"],
             ["strip", "Move all equipped profiles to the inventory"],
             ["restore-bootstrap", "Restore any missing bootstrap files"],
+            ["refresh-bootstrap", "Offer to replace shipped files that differ (yours to trash/)"],
             ["purge <name>", "Remove profiles or config (try 'purge -i')"],
             ["version", "Show version information"],
             ["help", "Show this help message"],
@@ -173,10 +177,16 @@ fn load_config() -> Result<ConfigBundle, String> {
 
 /// Asks the user to confirm an action.
 pub(crate) fn confirm_action(prompt: &str) -> bool {
-    print!("{prompt} [y/N]: ");
-    let _ = std::io::stdout().flush();
+    confirm_with(&mut std::io::stdin().lock(), &mut std::io::stdout(), prompt)
+}
+
+/// confirm_action on the given input and output: y or yes, in any case, is
+/// yes; anything else, a failed read or the end of the input is no.
+pub(crate) fn confirm_with(input: &mut dyn BufRead, out: &mut dyn Write, prompt: &str) -> bool {
+    let _ = write!(out, "{prompt} [y/N]: ");
+    let _ = out.flush();
     let mut response = String::new();
-    if std::io::stdin().read_line(&mut response).is_err() {
+    if input.read_line(&mut response).is_err() {
         return false;
     }
     matches!(response.trim().to_lowercase().as_str(), "y" | "yes")

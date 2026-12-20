@@ -14,6 +14,7 @@ mod logs;
 mod paths;
 mod pivot;
 mod profiles;
+mod refresh;
 mod select;
 mod spec;
 mod themes;
@@ -39,6 +40,7 @@ pub use profiles::{
     check_file_name, deck_files, list, location_dir, move_file, move_to_trash, planned_equipped_count, reconcile,
     reconcile_over_cap, unmatched,
 };
+pub use refresh::{differing_bootstrap, refresh_bootstrap_file};
 pub use spec::{SpecInfo, discover_specs, load_spec};
 pub use themes::{theme, theme_names};
 pub use watch::{Watcher, watch};

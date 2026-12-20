@@ -30,7 +30,6 @@ const SHIPPED: &[(&str, &[u8])] = &[
 /// Every file the binary ships, by its place in the config directory: the
 /// core deck, then SHIPPED. The settings template is not one of them: it
 /// becomes the user's config.toml.
-#[cfg(test)]
 pub(super) fn shipped_files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     std::iter::once((CORE_PROFILE_FILE, CORE_PROFILE)).chain(SHIPPED.iter().copied())
 }
