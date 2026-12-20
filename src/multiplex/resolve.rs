@@ -17,9 +17,24 @@ pub struct Env {
     /// rako's terminal is a tmux pane, so inside both multiplexers tmux is
     /// the nearer one. os_env only asks tmux when both are set.
     pub in_tmux_pane: bool,
+    /// rako runs in a container (see CONTAINER_MARKERS).
+    pub in_container: bool,
     /// tmux and herdr are on PATH.
     pub has_tmux: bool,
     pub has_herdr: bool,
+}
+
+/// The files whose presence means rako runs in a container. Capability probes
+/// rather than a list of tools: podman writes the first in every container it
+/// runs (distrobox and toolbx boxes included), docker the second.
+const CONTAINER_MARKERS: &[&str] = &[
+    "/run/.containerenv", // podman
+    "/.dockerenv",        // docker
+];
+
+/// Reports whether any of the marker files exists.
+fn container_marked<P: AsRef<std::path::Path>>(markers: &[P]) -> bool {
+    markers.iter().any(|m| std::fs::metadata(m).is_ok())
 }
 
 impl Env {
@@ -39,6 +54,7 @@ pub fn os_env() -> Env {
         tmux: std::env::var("TMUX").unwrap_or_default(),
         herdr: std::env::var("HERDR_ENV").unwrap_or_default(),
         in_tmux_pane: false,
+        in_container: container_marked(CONTAINER_MARKERS),
         has_tmux: proc::look_path(TMUX_MUX).is_some(),
         has_herdr: proc::look_path(HERDR_MUX).is_some(),
     };
@@ -84,6 +100,13 @@ fn tty_is_tmux_pane() -> bool {
 ///
 /// The error is the message the user sees, so it says what to do about it.
 pub fn resolve(force_tmux: bool, env: &Env) -> Result<Box<dyn Backend>, String> {
+    // A container may share the host's /tmp, and with it the multiplexer's
+    // socket: the tabs would then run on the host, not where rako runs. rako
+    // cannot tell which, so batch is off; a batch started on the host can
+    // still enter a container from its command.
+    if env.in_container {
+        return Err("Batch is off inside a container: start it from the host".to_string());
+    }
     if force_tmux {
         if !env.has_tmux {
             return Err("Batch needs tmux installed".to_string());
@@ -108,7 +131,11 @@ mod tests {
     use super::*;
 
     fn env(tmux: &str, herdr: &str, in_tmux_pane: bool, has_tmux: bool, has_herdr: bool) -> Env {
-        Env { tmux: tmux.into(), herdr: herdr.into(), in_tmux_pane, has_tmux, has_herdr }
+        Env { tmux: tmux.into(), herdr: herdr.into(), in_tmux_pane, in_container: false, has_tmux, has_herdr }
+    }
+
+    fn in_container(e: Env) -> Env {
+        Env { in_container: true, ..e }
     }
 
     fn pick(force: bool, e: &Env) -> Result<&'static str, String> {
@@ -137,8 +164,26 @@ mod tests {
                 env("", "", false, false, true),
                 Err("Batch needs tmux, or rako running inside herdr"),
             ),
+            // Inside a container the multiplexer may be the host's, so the
+            // tabs would run outside it: batch is off, whatever else is true.
+            ("container, inside tmux", false, in_container(env(s, "", false, true, false)), Err(OFF)),
+            ("container, tmux installed", false, in_container(env("", "", false, true, false)), Err(OFF)),
+            ("container, inside herdr", false, in_container(env("", "1", false, true, true)), Err(OFF)),
+            ("container, forced tmux", true, in_container(env("", "1", false, true, true)), Err(OFF)),
         ] {
             assert_eq!(pick(force, &e), want.map_err(str::to_string), "{name}");
         }
+    }
+
+    const OFF: &str = "Batch is off inside a container: start it from the host";
+
+    // A container is reported when one of the marker files exists.
+    #[test]
+    fn a_container_marker_is_seen() {
+        let dir = crate::lair::testdir::TestDir::new();
+        let missing = dir.join("none");
+        assert!(!container_marked(&[&missing]), "no marker exists, but a container is reported");
+        let marker = dir.write(".containerenv", "");
+        assert!(container_marked(&[&missing, &marker]), "a marker exists, but no container is reported");
     }
 }
