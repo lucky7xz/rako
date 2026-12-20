@@ -135,7 +135,7 @@ mod tests {
     fn reports_which_verb_failed() {
         let (calls, exec) = recording(Some("new-window"));
         let err = Tmux::with_exec(true, exec).launch("s", &cells(4), &[2, 2], &paths(4)).unwrap_err();
-        assert_eq!(err, "new-window; split-window; select-layout failed: exit status 1: no server");
+        assert_eq!(err, "new-window; split-window failed: exit status 1: no server");
         assert_eq!(calls.borrow().len(), 1, "nothing runs after a failed step");
     }
 }

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::herdr::{Split, split_tree};
 use super::layout::PANES_PER_TAB;
 
 /// Mirrors rako's 1-9 idiom (quick-nav, Alt+1-9).
@@ -58,15 +59,10 @@ pub fn plan(session: &str, cmds: &[Command], tabs: &[usize], paths: &[PathBuf], 
         };
         step.extend(["-n".to_string(), tmux_name(&tab_label(group))]);
         step.extend(run_script(&paths[cell]));
-        for i in 1..panes {
-            step.extend(words(&[";", "split-window"]));
-            step.extend(target.clone());
-            step.extend(run_script(&paths[cell + i]));
-        }
-        if panes > 1 {
-            step.extend(words(&[";", "select-layout"]));
-            step.extend(target.clone());
-            step.push("tiled".to_string());
+        for (i, sp) in split_tree(panes).iter().enumerate() {
+            step.push(";".to_string());
+            step.extend(tmux_split(session, inside_tmux, sp));
+            step.extend(run_script(&paths[cell + 1 + i]));
         }
         s.steps.push(step);
         cell += panes;
@@ -108,6 +104,21 @@ pub(super) fn tab_label(cmds: &[Command]) -> String {
     let names: Vec<String> = cmds.iter().map(|c| c.name.replace('\n', " ")).collect();
     names.join("·").chars().take(MAX_TAB_LABEL).collect()
 }
+
+/// One split of PANE_TREE as a tmux split-window, so a tmux tab is laid out
+/// as a herdr tab is: ① ② side by side, then ③ beneath ① with ② still full
+/// height on the right, then ④ beneath ②. The pane to cut is named by its
+/// corner, which never moves: in PANE_TREE, pane 0 keeps the top-left and
+/// pane 1 the top-right.
+fn tmux_split(session: &str, inside_tmux: bool, sp: &Split) -> [String; 4] {
+    let dir = if sp.dir == "right" { "-h" } else { "-v" };
+    let corner = TMUX_CORNER[sp.parent];
+    let pane = if inside_tmux { corner.to_string() } else { format!("{session}:.{corner}") };
+    ["split-window".to_string(), dir.to_string(), "-t".to_string(), pane]
+}
+
+/// For each pane PANE_TREE splits, the corner it holds.
+const TMUX_CORNER: [&str; 2] = ["{top-left}", "{top-right}"];
 
 /// Keeps a window name literal: tmux expands formats in names (#(cmd) runs a
 /// shell job) and ends a command at a trailing ";", so both are escaped.
@@ -198,15 +209,40 @@ mod tests {
     }
 
     // One tab holding every cell: the session's first window, then a split
-    // per extra cell, arranged tiled.
+    // per extra cell.
     #[test]
     fn one_tab_of_four_panes() {
         let s = plan("rako-1", &cells(4), &[4], &paths(4), false).unwrap();
         assert_eq!(
             joined(&s.steps)[0],
-            "tmux new-session -d -s rako-1 -n c1·c2·c3·c4 sh /tmp/b/01.sh ; split-window -t rako-1 sh /tmp/b/02.sh ; split-window -t rako-1 sh /tmp/b/03.sh ; split-window -t rako-1 sh /tmp/b/04.sh ; select-layout -t rako-1 tiled"
+            "tmux new-session -d -s rako-1 -n c1·c2·c3·c4 sh /tmp/b/01.sh ; split-window -h -t rako-1:.{top-left} sh /tmp/b/02.sh ; split-window -v -t rako-1:.{top-left} sh /tmp/b/03.sh ; split-window -v -t rako-1:.{top-right} sh /tmp/b/04.sh"
         );
         assert_eq!(s.steps.len(), 2);
+    }
+
+    // A tmux tab is split as a herdr tab is: ② to the right of ①, full height
+    // until ④ goes beneath it; ③ beneath ①.
+    #[test]
+    fn splits_a_tab_as_herdr_does() {
+        let want = [
+            "split-window -h -t rako-1:.{top-left}",
+            "split-window -v -t rako-1:.{top-left}",
+            "split-window -v -t rako-1:.{top-right}",
+        ];
+        for n in 1..=PANES_PER_TAB {
+            let step = &plan("rako-1", &cells(n), &[n], &paths(n), false).unwrap().steps[0];
+            let got: Vec<String> =
+                step.split(|w| w == ";").filter(|sub| sub[0] == "split-window").map(|sub| sub[..4].join(" ")).collect();
+            assert_eq!(got, want[..n - 1], "a tab of {n} panes");
+        }
+    }
+
+    // Every pane PANE_TREE splits must have a corner tmux can name it by.
+    #[test]
+    fn tmux_corner_names_every_split_pane() {
+        for sp in super::super::herdr::PANE_TREE {
+            assert!(sp.parent < TMUX_CORNER.len(), "PANE_TREE splits pane {}, which TMUX_CORNER cannot name", sp.parent);
+        }
     }
 
     // The vector decides: [4 1] is two tabs, four side by side, then one.
@@ -222,14 +258,15 @@ mod tests {
     }
 
     // Inside tmux the batch gets its own windows; rako's pane is never split,
-    // nothing is targeted and nothing attaches.
+    // no session is named (a split names only a corner of the window just
+    // made) and nothing attaches.
     #[test]
     fn inside_tmux_makes_its_own_tabs() {
         let s = plan("rako-1", &cells(3), &[2, 1], &paths(3), true).unwrap();
         assert_eq!(
             joined(&s.steps),
             [
-                "tmux new-window -n c1·c2 sh /tmp/b/01.sh ; split-window sh /tmp/b/02.sh ; select-layout tiled",
+                "tmux new-window -n c1·c2 sh /tmp/b/01.sh ; split-window -h -t {top-left} sh /tmp/b/02.sh",
                 "tmux new-window -n c3 sh /tmp/b/03.sh"
             ]
         );

@@ -186,23 +186,24 @@ fn pane_id(out: &[u8]) -> Result<String, String> {
 /// Creates one pane by splitting an existing one. Split i creates pane i+1
 /// within its tab, so parent is always a pane that already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Split {
-    parent: usize,     // index of the pane to split, within the tab
-    dir: &'static str, // "right" or "down", as herdr's --direction takes them
+pub(super) struct Split {
+    pub(super) parent: usize,     // index of the pane to split, within the tab
+    pub(super) dir: &'static str, // "right" or "down", as herdr's --direction takes them
 }
 
-/// Every split a full tab needs, in order. herdr has no equivalent of tmux's
-/// `select-layout tiled`, so the geometry is rako's to choose: split the root
-/// right, then each column down, which leaves the panes in reading order: ①
-/// ② across the top, ③ ④ beneath. Each smaller tab is a prefix of this, so
-/// adding a pane never rearranges the ones already placed.
-const PANE_TREE: [Split; 3] =
+/// Every split a full tab needs, in order, for herdr and tmux alike. The
+/// geometry is rako's to choose: split the root right, then each column down,
+/// which leaves the panes in reading order: ① ② across the top, ③ ④ beneath;
+/// with three, ② keeps the full height of the right column. Each smaller tab
+/// is a prefix of this, so adding a pane never rearranges the ones already
+/// placed.
+pub(super) const PANE_TREE: [Split; 3] =
     [Split { parent: 0, dir: "right" }, Split { parent: 0, dir: "down" }, Split { parent: 1, dir: "down" }];
 
 /// The splits that lay n panes out in one tab. Pane 0 is the tab's root and
 /// already exists, so a tab of n panes takes n-1 splits. n is capped at
 /// PANES_PER_TAB, which check_tabs guarantees.
-fn split_tree(n: usize) -> &'static [Split] {
+pub(super) fn split_tree(n: usize) -> &'static [Split] {
     &PANE_TREE[..n.saturating_sub(1).min(PANE_TREE.len())]
 }
 
