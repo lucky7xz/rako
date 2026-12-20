@@ -23,3 +23,7 @@ unicode-width = "0.2.2"
 nix = { version = "0.32.0", default-features = false, features = ["signal", "user", "process", "poll"] }
 # 0.3, the version crossterm already pulls in, so the graph holds one copy.
 signal-hook = { version = "0.3.18", default-features = false, features = ["iterator"] }
+
+[dev-dependencies]
+# Tests only: the Sudo Switch test counts commands with drako's own pattern.
+regex = "1.13.1"

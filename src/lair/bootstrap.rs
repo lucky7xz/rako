@@ -21,9 +21,19 @@ const SHIPPED: &[(&str, &[u8])] = &[
     ("inventory/tmux-101.profile.toml", include_bytes!("bootstrap/inventory/tmux-101.profile.toml")),
     ("luadeck_example/demo.lua", include_bytes!("bootstrap/luadeck_example/demo.lua")),
     ("scales/header.txt", include_bytes!("bootstrap/scales/header.txt")),
-    ("specs/example.spec.toml", include_bytes!("bootstrap/specs/example.spec.toml")),
+    ("specs/admin.spec.toml", include_bytes!("bootstrap/specs/admin.spec.toml")),
+    ("specs/chill.spec.toml", include_bytes!("bootstrap/specs/chill.spec.toml")),
+    ("specs/dev.spec.toml", include_bytes!("bootstrap/specs/dev.spec.toml")),
     ("themes.toml", include_bytes!("bootstrap/themes.toml")),
 ];
+
+/// Every file the binary ships, by its place in the config directory: the
+/// core deck, then SHIPPED. The settings template is not one of them: it
+/// becomes the user's config.toml.
+#[cfg(test)]
+pub(super) fn shipped_files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    std::iter::once((CORE_PROFILE_FILE, CORE_PROFILE)).chain(SHIPPED.iter().copied())
+}
 
 /// Writes every embedded bootstrap file that is missing from dst_root and
 /// returns the relative paths it created. It never overwrites an existing
@@ -148,7 +158,6 @@ mod tests {
     use super::super::testdir::TestDir;
     use super::*;
     use crate::profile::{self, Level};
-    use crate::registry;
     use crate::settings;
 
     fn all_shipped() -> Vec<String> {
@@ -247,7 +256,7 @@ mod tests {
         let (restored, result) = restore_bootstrap(&cfg);
         let err = result.unwrap_err();
         assert!(err.is_linked_folder() && err.to_string().starts_with("inventory is a link"), "{err}");
-        assert!(restored.contains(&"themes.toml".to_string()) && restored.contains(&"specs/example.spec.toml".to_string()));
+        assert!(restored.contains(&"themes.toml".to_string()) && restored.contains(&"specs/admin.spec.toml".to_string()));
         assert!(!restored.iter().any(|r| r.starts_with("inventory/")));
         assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
     }
@@ -286,44 +295,6 @@ mod tests {
         for (rel, content) in decks.chain([(CORE_PROFILE_FILE, CORE_PROFILE)]) {
             let errors: Vec<_> = profile::lint(content).into_iter().filter(|f| f.level == Level::Error).collect();
             assert!(errors.is_empty(), "{rel}: {errors:?}");
-        }
-    }
-
-    // The embedded core deck must fully resolve on every platform rako ships
-    // variants for: each cell either runs something or opens a folder whose
-    // items all run something. A "[no command variant …]" note in any
-    // description means a platform was forgotten.
-    #[test]
-    fn the_core_deck_resolves_everywhere() {
-        let targets = [
-            "linux_debian", "linux_arch", "linux_fedora", "linux_void",
-            "linux_nixos", "linux_immutable", "linux_generic", "macos", "windows",
-        ];
-        for target in targets {
-            let own = match target {
-                "linux_immutable" => vec![target.to_string(), "linux_generic".to_string()], // on an unknown base
-                _ => registry::chain(registry::PLATFORM, target),
-            };
-            let immutable = [vec!["linux_immutable".to_string()], own.clone()].concat();
-            for chain in [own, immutable] {
-                if chain[0] == "linux_immutable" && !target.starts_with("linux_") {
-                    continue;
-                }
-                let (pf, problems) = profile::decode(CORE_PROFILE, &chain).unwrap();
-                assert!(problems.is_empty(), "{problems:?}");
-                for c in &pf.commands {
-                    assert!(!c.description.contains("[no command variant"), "{chain:?}: {}", c.name);
-                    assert!(!c.command.trim().is_empty() || !c.items.is_empty(), "{chain:?}: {} runs nothing", c.name);
-                    for item in &c.items {
-                        assert!(
-                            !item.command.trim().is_empty() && !item.description.contains("[no command variant"),
-                            "{chain:?}: {} › {} runs nothing",
-                            c.name,
-                            item.name
-                        );
-                    }
-                }
-            }
         }
     }
 

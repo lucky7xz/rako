@@ -188,6 +188,9 @@ pub struct ConfigBundle {
 }
 
 #[cfg(test)]
+mod deck_tests;
+
+#[cfg(test)]
 pub(crate) mod testdir {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering};

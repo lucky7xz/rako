@@ -67,17 +67,7 @@ for p in "$HOME/.nix-profile" "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile
         break
     fi
 done
-''', linux_generic = """
-# Unknown distro: probe the common package managers.
-if command -v apt >/dev/null; then sudo apt update && sudo apt upgrade
-elif command -v dnf >/dev/null; then sudo dnf upgrade
-elif command -v pacman >/dev/null; then sudo pacman -Syu
-elif command -v zypper >/dev/null; then sudo zypper update
-elif command -v xbps-install >/dev/null; then sudo xbps-install -Su
-elif command -v apk >/dev/null; then sudo apk upgrade
-else echo "❓ No known package manager found — update with your distro's own tool."
-fi
-""", macos = "brew upgrade", windows = "winget upgrade --all" }
+''', linux_alpine = "sudo apk update && sudo apk upgrade", linux_termux = "pkg upgrade", macos = "brew upgrade", windows = "winget upgrade --all" }
 col = "A"
 row = 0
 auto_close_execution = false
@@ -94,14 +84,7 @@ items = [
 nix-collect-garbage --delete-older-than 14d
 sudo nix-collect-garbage --delete-older-than 14d
 echo "💡 The boot menu drops the deleted generations on your next rebuild."
-''', linux_generic = """
-if command -v apt >/dev/null; then sudo apt autoremove
-elif command -v dnf >/dev/null; then sudo dnf autoremove
-elif command -v pacman >/dev/null; then sudo pacman -Sc
-elif command -v xbps-remove >/dev/null; then sudo xbps-remove -Oo
-else echo "❓ No known package manager found — clean up with your distro's own tool."
-fi
-""", macos = "brew cleanup", windows = "echo 'Windows handles cleanup automatically'" }, auto_close_execution = false },
+''', linux_alpine = '''if [ -e /etc/apk/cache ]; then sudo apk cache clean; else echo "✅ Nothing to clean: apk keeps no package cache by default."; fi''', linux_termux = "apt autoremove", macos = "brew cleanup", windows = "echo 'Windows handles cleanup automatically'" }, auto_close_execution = false },
     { name = "Virus Scan (Home)", description = "Updates threat signatures and prowls through your home directory. Hunting for what doesn't belong.", command = { linux_generic = """
 # Check if ClamAV is installed first
 if ! command -v freshclam >/dev/null 2>&1 || ! command -v clamscan >/dev/null 2>&1; then
@@ -270,83 +253,53 @@ done
 echo
 [ -n "$installed" ] && echo "✅ Ready:$installed"
 [ -n "$skipped" ]   && echo "❗ Missing:$skipped"
-''', linux_generic = """
-# Install the tools this deck relies on. Best-effort: a package that's
-# missing on your distro is skipped, not fatal. Each tool is marked, and a
-# summary lists what's ready vs still missing.
-
-# 1) Pick an installer. sudo is the FIRST word of PM so the Sudo Switch
-#    (Settings) can strip it on root / container / Termux machines.
-if command -v apt-get >/dev/null 2>&1; then
-    PM="sudo apt-get install -y"
-    echo "Refreshing package lists..."
-    sudo apt-get update
-elif command -v dnf >/dev/null 2>&1; then
-    PM="sudo dnf install -y"
-elif command -v pacman >/dev/null 2>&1; then
-    PM="sudo pacman -S --needed --noconfirm"
-elif command -v zypper >/dev/null 2>&1; then
-    PM="sudo zypper --non-interactive install"
-elif command -v xbps-install >/dev/null 2>&1; then
-    PM="sudo xbps-install -Sy"
-elif command -v apk >/dev/null 2>&1; then
-    PM="sudo apk add"
-elif command -v pkg >/dev/null 2>&1; then
-    PM="pkg install -y"          # Termux: no sudo there
-else
-    echo "❓ No known package manager. Install by hand:"
-    echo "   btop bmon fastfetch clamav fzf duf tmux mpv"
-    exit 1
-fi
-
-# Announce it (drop the leading "sudo ", keep the manager's own name).
-mgr=${PM#sudo }
-echo "Detected package manager: ${mgr%% *}"
-echo
-
-# 2) Install one tool, trying alternative names until one works.
-#    ">>> name" before each attempt; "✓ name" / "✗ name" after.
-installed=""
-skipped=""
-try() {
-    for name in "$@"; do
-        echo ">>> $name"
-        if $PM "$name"; then
-            echo "  ✓ $name"
-            installed="$installed $name"
-            return 0
-        fi
-    done
-    echo "  ✗ $1"
-    skipped="$skipped $1"
-}
-
-# 3) The tools. fastfetch is the modern system-info tool; neofetch is the
-#    older fallback when fastfetch isn't packaged.
-for tool in btop bmon clamav fzf duf tmux mpv; do
-    try "$tool"
+# The exit status says it too: 0 when everything is ready.
+[ -z "$skipped" ]
+''', linux_debian = '''
+sudo apt-get update
+for t in btop bmon clamav fzf duf tmux mpv; do
+    sudo apt-get install -y "$t" || miss="$miss $t"
 done
-try fastfetch neofetch
-
-# 4) Summary — printed only when there's something to say.
-echo
-[ -n "$installed" ] && echo "✅ Ready:$installed"
-[ -n "$skipped" ]   && echo "❗ Missing:$skipped"
-""", macos = "brew install btop bmon fastfetch fzf duf tmux mpv", windows = "winget install -e --id junegunn.fzf; winget install -e --id aristocratos.btop4win; winget install -e --id muesli.duf; winget install -e --id Fastfetch-cli.Fastfetch; winget install -e --id shinchiro.mpv" }, auto_close_execution = false },
-    { name = "Install micro", description = "Installs micro, a modern terminal text editor. Clean interface, easy to use. Set it as your default EDITOR via Settings if you want.", command = { linux_immutable = "brew install micro", linux_debian = "sudo apt install micro", linux_arch = "sudo pacman -S micro", linux_fedora = "sudo dnf install micro", linux_suse = "sudo zypper install micro", linux_void = "sudo xbps-install -S micro", linux_nixos = '''
+sudo apt-get install -y fastfetch || sudo apt-get install -y neofetch || miss="$miss fastfetch"
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_arch = '''
+for t in btop bmon clamav fzf duf tmux mpv fastfetch; do
+    sudo pacman -S --needed --noconfirm "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_fedora = '''
+for t in btop bmon clamav clamav-update fzf duf tmux mpv fastfetch; do
+    sudo dnf install -y "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_suse = '''
+for t in btop bmon clamav fzf duf tmux mpv fastfetch; do
+    sudo zypper --non-interactive install "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_void = '''
+for t in btop bmon clamav fzf duf tmux mpv fastfetch; do
+    sudo xbps-install -Sy "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_alpine = '''
+for t in btop bmon clamav fzf tmux mpv fastfetch; do
+    sudo apk add "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', linux_termux = '''
+for t in bmon clamav fzf duf tmux mpv fastfetch; do
+    pkg install -y "$t" || miss="$miss $t"
+done
+[ -z "$miss" ] && echo "✅ All tools ready." || { echo "❗ Missing:$miss"; exit 1; }
+''', macos = "brew install btop bmon fastfetch fzf duf tmux mpv", windows = "winget install -e --id junegunn.fzf; winget install -e --id aristocratos.btop4win; winget install -e --id muesli.duf; winget install -e --id Fastfetch-cli.Fastfetch; winget install -e --id shinchiro.mpv" }, auto_close_execution = false },
+    { name = "Install micro", description = "Installs micro, a modern terminal text editor. Clean interface, easy to use. Set it as your default EDITOR via Settings if you want.", command = { linux_immutable = "brew install micro", linux_debian = "sudo apt install micro", linux_arch = "sudo pacman -S micro", linux_fedora = "sudo dnf install micro", linux_suse = "sudo zypper install micro-editor", linux_void = "sudo xbps-install -S micro", linux_nixos = '''
 # A profile built by nix-env (manifest.nix) refuses nix profile, so use nix-env there.
 for p in "$HOME/.nix-profile" "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile"; do
     [ -f "$p/manifest.nix" ] && exec nix-env -iA nixos.micro
 done
 nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#micro
-''', linux_generic = """
-if command -v apt >/dev/null; then sudo apt install micro
-elif command -v dnf >/dev/null; then sudo dnf install micro
-elif command -v pacman >/dev/null; then sudo pacman -S micro
-elif command -v xbps-install >/dev/null; then sudo xbps-install -S micro
-else echo "❓ No known package manager found — install micro with your distro's own tool."
-fi
-""", macos = "brew install micro", windows = "winget install -e --id zyedidia.micro" }, auto_close_execution = false },
+''', linux_alpine = "sudo apk add micro", linux_termux = "pkg install micro", macos = "brew install micro", windows = "winget install -e --id zyedidia.micro" }, auto_close_execution = false },
     { name = "Install Flatpak", description = "Installs Flatpak and adds Flathub, the big shared shelf of Linux apps, switching it on in full where Fedora ships it disabled or filtered. Flatpak apps carry their own libraries and run sandboxed, so the same app works the same on any distro. Restart once afterwards so new apps show up in your menu.", command = { linux_immutable = '''flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak remote-modify --enable --no-filter flathub && echo "✅ Flathub is ready."''', linux_debian = '''sudo apt install flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_arch = '''sudo pacman -S flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_fedora = '''sudo dnf install flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak remote-modify --enable --no-filter flathub && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_suse = '''sudo zypper install flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_void = '''sudo xbps-install -S flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_nixos = '''
 # NixOS turns Flatpak on in the system config, not with a package install.
 echo "🧊 On NixOS, Flatpak is enabled in your system config. Add this to"
@@ -360,18 +313,7 @@ echo "     sudo nixos-rebuild switch"
 echo "     flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
 echo
 echo "Restart your computer to finish the setup."
-''', linux_generic = """
-if command -v apt >/dev/null; then sudo apt install flatpak
-elif command -v dnf >/dev/null; then sudo dnf install flatpak
-elif command -v pacman >/dev/null; then sudo pacman -S flatpak
-elif command -v zypper >/dev/null; then sudo zypper install flatpak
-elif command -v xbps-install >/dev/null; then sudo xbps-install -S flatpak
-elif command -v apk >/dev/null; then sudo apk add flatpak
-else echo "❓ No known package manager found — install flatpak with your distro's own tool."; exit 1
-fi || exit 1
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || exit 1
-echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."
-""", macos = "echo 'Flatpak is Linux-only. On macOS, Homebrew fills that role.'", windows = "Write-Host 'Flatpak is Linux-only. On Windows, winget fills that role.'" }, auto_close_execution = false },
+''', linux_alpine = '''sudo apk add flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && echo "✅ Flatpak and Flathub are ready. Restart your computer to finish the setup."''', linux_termux = "echo 'Flatpak needs a full Linux system; it does not run on Android.'", macos = "echo 'Flatpak is Linux-only. On macOS, Homebrew fills that role.'", windows = "Write-Host 'Flatpak is Linux-only. On Windows, winget fills that role.'" }, auto_close_execution = false },
     { name = "Install Bazaar", description = "Bazaar is an app store for Flathub: browse, read what permissions an app asks for, queue a few installs at once. Flathub's own setup guide recommends it. Needs Flatpak and Flathub first (the cell above). Bazzite already ships it.", command = { linux_generic = '''
 if ! command -v flatpak >/dev/null; then
     echo "❌ flatpak is not installed. Run 'Install Flatpak' in Cell [C-0] first."
@@ -431,45 +373,66 @@ items = [
     { name = "📜 Open Logs (Debug)", description = "The trail of what happened. Events, errors, state changes recorded. Read the logs when things break or when you want to see the machinery.", command = { linux_generic = "${EDITOR:-nano} ~/.config/rako/rako.log", macos = "${EDITOR:-nano} ~/.config/rako/rako.log", windows = "rako open \"$HOME\\.config\\rako\\rako.log\"" } },
 
     #===========================================================================================================
-    { name = "🚨 Sudo Switch", danger = true, description = "Some machines have no sudo and need none: containers and WSL where you are already root, Termux where $PREFIX is yours. This strips sudo from every deck in your config folder so those cells still run. It backs up what it touches first, and restoring a backup puts everything back exactly. It only touches a sudo that starts a command — never the word inside a description.", command = { linux_generic = '''
+    { name = "🚨 Sudo Switch", danger = true, description = "Some machines have no sudo and need none: containers and WSL where you are already root, Termux where $PREFIX is yours. Others use doas instead. This switches every deck in your config folder between sudo and doas, or strips both so those cells still run. It backs up what it touches first, and restoring a backup puts everything back exactly. It only touches a sudo or doas that starts a command — never the word inside a description.", command = { linux_generic = '''
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/rako"
-# A sudo only counts when it starts a command: at the start of a line, after a
-# quote or a separator, or after if/elif/then/else. The keyword branch demands
-# a non-letter in front, so the "do" inside "sudo" can never anchor a match.
-# Requiring a letter after it skips flag forms like "sudo -e", which cannot be
-# stripped into anything meaningful.
+# A sudo or doas only counts when it starts a command: at the start of a line,
+# after a quote or a separator, or after if/elif/then/else. The keyword branch
+# demands a non-letter in front, so the "do" inside "sudo" can never anchor a
+# match. Requiring a letter after it skips flag forms like "sudo -e", which
+# cannot be switched or stripped into anything meaningful.
+# This cell is a deck text too, so it never writes either word where a match
+# could start: the switch must leave its own script alone.
 A='(^ *|[";|&(] *|(^ *|[^a-zA-Z])(then|else|elif|if) +)'
 
 sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }
 decks() { find "$CFG" -name '*.toml' ! -path "$CFG/sudo-backup-*" | sort; }
-hits() { grep -oE "${A}sudo [a-zA-Z]" "$1" 2>/dev/null | wc -l | tr -d ' '; }
+# hits WORD FILE: how many commands in FILE start with WORD.
+hits() { grep -oE "${A}$1 [a-zA-Z]" "$2" 2>/dev/null | wc -l | tr -d ' '; }
+count() { decks | while IFS= read -r f; do hits "$1" "$f"; done | awk '{s+=$1} END{print s+0}'; }
+# touched FILE WORD...: whether a command in FILE starts with one of the words.
+touched() {
+    t=$1; shift
+    for w in "$@"; do [ "$(hits "$w" "$t")" -gt 0 ] && return 0; done
+    return 1
+}
 
 echo "🚨 Sudo Switch — $CFG"
 echo
 decks | while IFS= read -r f; do
-    n=$(hits "$f")
-    [ "$n" -gt 0 ] && printf '  %-38s %s\n' "${f#$CFG/}" "$n"
+    s=$(hits sudo "$f")
+    d=$(hits doas "$f")
+    [ $((s + d)) -gt 0 ] && printf '  %-38s %s sudo, %s doas\n' "${f#$CFG/}" "$s" "$d"
 done
-total=$(decks | while IFS= read -r f; do hits "$f"; done | awk '{s+=$1} END{print s+0}')
+nsudo=$(count sudo)
+ndoas=$(count doas)
 kept=$(ls -d "$CFG"/sudo-backup-* 2>/dev/null | wc -l | tr -d ' ')
 echo
-echo "  $total commands start with sudo. Backups on disk: $kept"
+echo "  Commands that start with sudo: $nsudo, with doas: $ndoas. Backups on disk: $kept"
 echo
-echo "  Left alone: the word sudo inside descriptions, and flag forms"
-echo "  like 'sudo -e', which strip into nothing meaningful."
+echo "  Left alone: the words inside descriptions, and flag forms"
+echo "  like 'sudo -e', which cannot be switched or stripped."
 echo
-echo "  1) OFF — remove sudo (root, containers, Termux)"
-echo "  2) restore from a backup"
-echo "  3) cancel"
+echo "  1) doas — use doas instead of sudo"
+echo "  2) sudo — use sudo instead of doas (undoes 1)"
+echo "  3) OFF  — remove both (root, containers, Termux)"
+echo "  4) restore from a backup"
+echo "  5) cancel"
 printf "  Choice: "
 read choice
 
 case "$choice" in
-1)
-    [ "$total" -eq 0 ] && { echo "Nothing to remove."; exit 0; }
+1|2|3)
+    # The words to rewrite become the arguments, and to is what replaces them.
+    case "$choice" in
+    1) set -- sudo; to="doas "; n=$nsudo ;;
+    2) set -- doas; to="sudo "; n=$ndoas ;;
+    3) set -- sudo doas; to=; n=$((nsudo + ndoas)) ;;
+    esac
+    [ "$n" -eq 0 ] && { echo "Nothing to change."; exit 0; }
     BK="$CFG/sudo-backup-$(date +%Y%m%d-%H%M%S)"
+    mkdir "$BK" 2>/dev/null || { echo "❌ Could not create ${BK##*/}. Nothing was changed."; exit 1; }
     if ! decks | while IFS= read -r f; do
-        [ "$(hits "$f")" -gt 0 ] || continue
+        touched "$f" "$@" || continue
         rel="${f#$CFG/}"
         mkdir -p "$BK/$(dirname "$rel")" || exit 1
         cp "$f" "$BK/$rel" || exit 1
@@ -479,11 +442,18 @@ case "$choice" in
     fi
     echo "📦 Backup: ${BK##*/}"
     decks | while IFS= read -r f; do
-        sedi -E "s/${A}sudo ([a-zA-Z])/\1\4/g" "$f"
+        touched "$f" "$@" || continue
+        for w in "$@"; do sedi -E "s/${A}$w ([a-zA-Z])/\1$to\4/g" "$f"; done
     done
-    echo "✅ sudo removed from $total commands."
+    case "$choice" in
+    1) echo "✅ $n commands now start with doas." ;;
+    2) echo "✅ $n commands now start with sudo." ;;
+    3) echo "✅ Removed from $n commands." ;;
+    esac
+    [ -z "$to" ] || command -v "${to% }" >/dev/null 2>&1 ||
+        echo "⚠️  ${to% } is not installed here: those commands fail until it is."
     ;;
-2)
+4)
     i=0
     ls -d "$CFG"/sudo-backup-* 2>/dev/null | sort -r | while IFS= read -r d; do
         i=$((i + 1)); echo "  $i) ${d##*/}"
@@ -502,10 +472,12 @@ case "$choice" in
     ;;
 esac
 ''', macos = "echo 'Not applicable on macOS: sudo is always here, and the deck macOS variants use brew, which must never run under sudo.'", windows = "Write-Host 'Not applicable on Windows: the deck windows variants use winget and never call sudo.'" }, auto_close_execution = false },
-    { name = "Add cargo/bin to PATH (<-- Very Recommended)", description = "Adds ~/.cargo/bin to your PATH so cargo-installed binaries run from anywhere. Makes the tools globally accessible.", command = { linux_generic = '''
+    { name = "Add rako to PATH", description = "Might help when plain 'rako' says command not found. Appends ~/.local/bin (install script) and ~/.cargo/bin (cargo install) to PATH in ~/.bashrc, whatever your shell (~/.zshrc on macOS; Cargo's folder in your PowerShell profile on Windows). Every run appends them again.", command = { linux_generic = '''
+echo 'export PATH=$PATH:~/.local/bin' >> ~/.bashrc
 echo 'export PATH=$PATH:~/.cargo/bin' >> ~/.bashrc
 echo "Path added to ~/.bashrc. Restart shell to take effect."
 ''', macos = '''
+echo 'export PATH=$PATH:~/.local/bin' >> ~/.zshrc
 echo 'export PATH=$PATH:~/.cargo/bin' >> ~/.zshrc
 echo "Path added to ~/.zshrc. Restart shell to take effect."
 ''', windows = '''
@@ -513,16 +485,28 @@ if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force | Out
 Add-Content $PROFILE '$env:PATH += ";$env:USERPROFILE\.cargo\bin"'
 Write-Host "Path added to PowerShell Profile. Restart shell to take effect."
 ''' }, auto_close_execution = false },
-    { name = "Alias x=rako (<-- Recommended)", description = "Adds 'alias x=rako' to ~/.bashrc. Launch with just 'x'. Quick access to the den.", command = { linux_generic = '''
-echo "alias x='~/.cargo/bin/rako'" >> ~/.bashrc
-echo "Alias added to ~/.bashrc. Restart shell to use 'x'."
+    { name = "Alias x=rako (<-- Recommended)", description = "Adds alias x for the rako it finds to ~/.bashrc, whatever your shell (~/.zshrc on macOS; a function in your PowerShell profile on Windows). Every run adds it again. Launch with just 'x'. Quick access to the den.", command = { linux_generic = '''
+d=$(command -v rako)
+for f in ~/.local/bin/rako ~/.cargo/bin/rako; do [ -n "$d" ] || { [ -x "$f" ] && d=$f; }; done
+if [ -n "$d" ]; then
+  echo "alias x='$d'" >> ~/.bashrc
+  echo "Alias x -> $d added to ~/.bashrc. Restart shell to use 'x'."
+else
+  echo "rako not found on PATH, in ~/.local/bin or in ~/.cargo/bin. Nothing added."
+fi
 ''', macos = '''
-echo "alias x='~/.cargo/bin/rako'" >> ~/.zshrc
-echo "Alias added. Restart shell to use 'x'."
+d=$(command -v rako)
+for f in ~/.local/bin/rako ~/.cargo/bin/rako; do [ -n "$d" ] || { [ -x "$f" ] && d=$f; }; done
+if [ -n "$d" ]; then
+  echo "alias x='$d'" >> ~/.zshrc
+  echo "Alias x -> $d added to ~/.zshrc. Restart shell to use 'x'."
+else
+  echo "rako not found on PATH, in ~/.local/bin or in ~/.cargo/bin. Nothing added."
+fi
 ''', windows = '''
 if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force | Out-Null }
 Add-Content $PROFILE 'Function x { & "$env:USERPROFILE\.cargo\bin\rako.exe" }'
 Write-Host "Function added to PowerShell profile. Restart shell to use 'x'."
 ''' }, auto_close_execution = false },
-    { name = "Set micro as EDITOR (<-- Recommended)", description = "Sets EDITOR environment variable to micro in ~/.bashrc. Your default editor for system commands. Restart shell after.", command = { linux_generic = "echo 'export EDITOR=micro' >> ~/.bashrc && echo \"Alias added to ~/.bashrc. Restart shell.\"", macos = "echo 'export EDITOR=micro' >> ~/.zshrc && echo \"Alias added to ~/.zshrc. Restart shell.\"", windows = "setx EDITOR micro" }, auto_close_execution = false },
+    { name = "Set micro as EDITOR (<-- Recommended)", description = "Appends export EDITOR=micro to ~/.bashrc, whatever your shell (~/.zshrc on macOS; setx on Windows). On Linux and macOS every run appends it again. Your default editor for system commands. Restart shell after.", command = { linux_generic = "echo 'export EDITOR=micro' >> ~/.bashrc && echo \"EDITOR=micro added to ~/.bashrc. Restart shell.\"", macos = "echo 'export EDITOR=micro' >> ~/.zshrc && echo \"EDITOR=micro added to ~/.zshrc. Restart shell.\"", windows = "setx EDITOR micro" }, auto_close_execution = false },
 ]
