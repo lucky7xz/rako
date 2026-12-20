@@ -747,7 +747,7 @@ impl Model {
 
     /// The explain popup's last line, plain and while the script scrolls. It
     /// names copy only where copy is allowed.
-    fn info_help(&self) -> (&'static str, &'static str) {
+    pub(super) fn info_help(&self) -> (&'static str, &'static str) {
         if self.allow_copy() {
             ("y copy · any other key closes", "PgUp/PgDn scroll · y copy · any other key closes")
         } else {

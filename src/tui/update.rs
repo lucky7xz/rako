@@ -321,7 +321,7 @@ impl Model {
     }
 
     /// Applies a reload and shows any broken-profile notice.
-    fn apply_reloaded_bundle(&mut self, bundle: &ConfigBundle) {
+    pub(super) fn apply_reloaded_bundle(&mut self, bundle: &ConfigBundle) {
         self.apply_bundle(bundle);
         if !bundle.broken.is_empty() {
             if self.showing_queue() {
@@ -678,7 +678,7 @@ Available Actions:\n\
 
     /// Restores the mode locked from. Anything that piled up while locked
     /// surfaces afterward via present_deferred_if_safe.
-    fn exit_locked_mode(&mut self) {
+    pub(super) fn exit_locked_mode(&mut self) {
         if self.mode == Mode::Locked {
             self.mode = self.lock.mode_before;
         }

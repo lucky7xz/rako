@@ -61,10 +61,10 @@ pub(super) struct PendingDelete {
     /// The path relative to the config dir.
     rel: PathBuf,
     /// The display name the user has to type.
-    name: String,
+    pub(super) name: String,
     /// The file is a link: only the link goes, and the texts say so.
     link: bool,
-    typed: String,
+    pub(super) typed: String,
 }
 
 /// The state of the inventory screen.

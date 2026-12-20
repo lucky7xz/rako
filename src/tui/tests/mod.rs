@@ -4,4 +4,13 @@
 
 mod setup;
 
+mod batch_mode;
+mod cell;
+mod glassroot;
 mod inventory_apply;
+mod inventory_delete;
+mod inventory_lock;
+mod key_log;
+mod outcome;
+mod selection;
+mod session_lock;
