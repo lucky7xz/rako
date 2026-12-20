@@ -111,3 +111,16 @@ pub(super) fn send(m: &mut Model, keys: &[Key]) {
 pub(super) fn typed(text: &str) -> Key {
     Key::typed(text)
 }
+
+/// A config folder bootstrapped the way a first launch does it.
+pub(super) fn fresh_config_dir() -> crate::lair::testdir::TestDir {
+    let dir = crate::lair::testdir::TestDir::new();
+    let s = setup_in(dir.path(), false);
+    crate::lair::load_config(&s.config_dir, &s.targets, &s.profile).unwrap();
+    dir
+}
+
+/// A one-cell deck called name, its cell called cell.
+pub(super) fn deck(cell: &str) -> String {
+    format!("x = 1\ny = 1\n[[commands]]\nname = \"{cell}\"\ncommand = \"true\"\nrow = 0\ncol = \"a\"\n")
+}

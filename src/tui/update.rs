@@ -896,7 +896,7 @@ impl Model {
     /// Reloads after the editor closes: broken decks go to the queue, else
     /// back to the inventory with a verdict. Its lists stay; an edit moves no
     /// deck.
-    fn after_edit(&mut self, err: Option<String>, path: &std::path::Path) -> Vec<Cmd> {
+    pub(super) fn after_edit(&mut self, err: Option<String>, path: &std::path::Path) -> Vec<Cmd> {
         let back = |m: &mut Model, status: String, ok: bool| {
             (m.inventory.status, m.inventory.status_ok) = (status, ok);
             if !m.protects_mode() {

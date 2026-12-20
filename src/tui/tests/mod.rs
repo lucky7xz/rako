@@ -5,12 +5,15 @@
 mod setup;
 
 mod batch_mode;
+mod broken_queue;
 mod cell;
 mod glassroot;
 mod inventory_apply;
 mod inventory_delete;
 mod inventory_lock;
 mod key_log;
+mod lap;
 mod outcome;
+mod rescue;
 mod selection;
 mod session_lock;
